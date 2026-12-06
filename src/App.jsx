@@ -7,7 +7,7 @@ import LockersDashboard from './components/lockers/LockersDashboard';
 import PackagesDashboard from './components/packages/PackagesDashboard';
 import TrainersSection from './components/trainers/TrainersSection';
 import PendingApprovalPage from './components/dashboard/PendingApprovalPage';
-import UnderConstructionDashboard from './components/dashboard/UnderConstructionDashboard';
+import TrainerMeDashboard from './components/trainers/TrainerMeDashboard';
 import LandingPage from './components/landing/LandingPage';
 import AuthContainer from './components/auth/AuthContainer';
 import ProtectedRoute from './components/auth/ProtectedRoute';
@@ -27,17 +27,21 @@ const RootRedirect = () => {
   if (!isAuthenticated) return <Navigate to="/login" replace />;
 
   const role = normalizeRole(user?.role);
-  if (role === 'Receptionist') {
+  if (
+    role === 'Receptionist' ||
+    role === 'OperationManager' ||
+    role === 'Manager' ||
+    role === 'SuperAdmin'
+  ) {
     return <Navigate to="/dashboard/reception" replace />;
   }
-  if (role === 'OperationManager' || role === 'Manager' || role === 'SuperAdmin') {
-    return <Navigate to="/dashboard/operations" replace />;
+  if (role === 'Trainer') {
+    return <Navigate to="/dashboard/trainer" replace />;
   }
   if (role === 'Customer') {
     return <Navigate to="/dashboard/customer" replace />;
   }
-  // Trainer, Gator
-  return <Navigate to="/dashboard/under-construction" replace />;
+  return <Navigate to="/dashboard/reception" replace />;
 };
 
 function App() {
@@ -152,7 +156,7 @@ function App() {
               <Route
                 path="/dashboard/customer"
                 element={
-                  <ProtectedRoute allowedRoles={['Customer']}>
+                  <ProtectedRoute allowedRoles={['Customer', 'SuperAdmin', 'Admin', 'Manager']}>
                     <CustomerDashboard />
                   </ProtectedRoute>
                 }
@@ -168,14 +172,20 @@ function App() {
                 }
               />
 
-              {/* Requirement 2 & 3: Under-Construction Page for SuperAdmin, Manager, Trainer */}
+              {/* Trainer Portal Route */}
               <Route
-                path="/dashboard/under-construction"
+                path="/dashboard/trainer"
                 element={
-                  <ProtectedRoute allowedRoles={['SuperAdmin', 'Manager', 'Trainer']}>
-                    <UnderConstructionDashboard />
+                  <ProtectedRoute allowedRoles={['Trainer', 'SuperAdmin', 'Manager']}>
+                    <TrainerMeDashboard />
                   </ProtectedRoute>
                 }
+              />
+
+              {/* Legacy Under-Construction Route */}
+              <Route
+                path="/dashboard/under-construction"
+                element={<Navigate to="/dashboard/reception" replace />}
               />
 
               {/* Landing Page (Public Home) */}

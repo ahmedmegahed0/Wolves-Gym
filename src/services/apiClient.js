@@ -139,8 +139,82 @@ export const hasRole = (user, roleName) => {
 };
 
 /**
+ * Extract a deduplicated array of permission strings from a JWT payload or /Users/me response.
+ */
+export const extractPermissionsFromObject = (obj) => {
+  if (!obj || typeof obj !== 'object') return [];
+  const rawSources = [
+    obj.permissions,
+    obj.Permissions,
+    obj.permission,
+    obj.Permission,
+    obj.claims?.permissions,
+    obj.claims?.permission,
+  ];
+  for (const key of Object.keys(obj)) {
+    if (key.toLowerCase().includes('permission') && obj[key] != null) {
+      rawSources.push(obj[key]);
+    }
+  }
+  if (Array.isArray(obj.roles)) {
+    for (const r of obj.roles) {
+      if (r && typeof r === 'object' && Array.isArray(r.permissions)) {
+        rawSources.push(r.permissions);
+      }
+    }
+  }
+  const collected = [];
+  for (const src of rawSources) {
+    if (Array.isArray(src)) {
+      for (const item of src) {
+        if (typeof item === 'string' && item.trim()) collected.push(item.trim());
+        else if (item && typeof item === 'object' && typeof item.name === 'string' && item.name.trim()) {
+          collected.push(item.name.trim());
+        }
+      }
+    } else if (typeof src === 'string' && src.trim()) {
+      collected.push(src.trim());
+    }
+  }
+  return Array.from(new Set(collected));
+};
+
+/**
+ * Check if a user has a specific permission (case-insensitive).
+ * SuperAdmin or wildcard '*' always returns true.
+ */
+export const hasPermission = (user, permission) => {
+  if (!user) return false;
+  if (hasRole(user, 'SuperAdmin')) return true;
+  if (!permission) return true;
+
+  const target = String(permission).trim().toLowerCase();
+  const perms = Array.isArray(user.permissions) ? user.permissions : [];
+  return perms.some((p) => {
+    const normalized = String(p || '').trim().toLowerCase();
+    return (
+      normalized === '*' ||
+      normalized === 'all' ||
+      normalized === target ||
+      normalized.endsWith(`.${target}`)
+    );
+  });
+};
+
+/**
+ * Check if a user has at least one of the specified permissions.
+ * SuperAdmin always returns true.
+ */
+export const hasAnyPermission = (user, permissions = []) => {
+  if (!user) return false;
+  if (hasRole(user, 'SuperAdmin')) return true;
+  if (!Array.isArray(permissions) || permissions.length === 0) return true;
+  return permissions.some((perm) => hasPermission(user, perm));
+};
+
+/**
  * Normalize GetMeQueryResponse (/Users/me) into the stored user object,
- * preserving `roles: [{ id, name }]` and `profiles: { customerId, employeeId, trainerId }`
+ * preserving `roles: [{ id, name }]`, `permissions: [...]`, and `profiles: { customerId, employeeId, trainerId }`
  * while deriving a backward-compatible `role` string for existing UI components.
  */
 export const normalizeMeResponse = (meData, fallbackEmail = '') => {
@@ -171,6 +245,20 @@ export const normalizeMeResponse = (meData, fallbackEmail = '') => {
     derivedRole = 'Customer';
   }
 
+  // Merge permissions from /Users/me with any permissions embedded in the current access token
+  const mePermissions = extractPermissionsFromObject(meData);
+  let tokenPermissions = [];
+  try {
+    const token = getAccessToken();
+    if (token) {
+      const decoded = decodeJWT(token);
+      tokenPermissions = extractPermissionsFromObject(decoded);
+    }
+  } catch {
+    // ignore token decode errors
+  }
+  const permissions = Array.from(new Set([...mePermissions, ...tokenPermissions]));
+
   return {
     id: meData.id ?? null,
     name: meData.name || (fallbackEmail ? fallbackEmail.split('@')[0] : 'وحش الجيم'),
@@ -179,6 +267,7 @@ export const normalizeMeResponse = (meData, fallbackEmail = '') => {
     userType: meData.userType ?? 0,
     roles,
     role: derivedRole,
+    permissions,
     approvalStatus: meData.approvalStatus ?? null,
     isActive: meData.isActive ?? true,
     profiles,
@@ -267,7 +356,7 @@ export const getRoleMeta = (role = '') => {
         canManageCustomers: false,
         canCheckInCheckOut: false,
         canApproveCustomers: false,
-        primaryPath: '/dashboard/under-construction',
+        primaryPath: '/dashboard/trainer',
       };
     case 'Gator':
       return {
@@ -332,6 +421,7 @@ export const decodeJwt = (token) => {
  */
 export const extractUserFromToken = (token, fallbackEmail = '') => {
   const decoded = decodeJwt(token);
+  const extractedPermissions = decoded ? extractPermissionsFromObject(decoded) : [];
 
   if (!decoded) {
     return {
@@ -393,9 +483,7 @@ export const extractUserFromToken = (token, fallbackEmail = '') => {
     name: nameClaim || (email ? email.split('@')[0] : 'وحش الجيم'),
     role,
     userType,
-    permissions: Array.isArray(decoded.Permission)
-      ? decoded.Permission
-      : (decoded.Permission ? [decoded.Permission] : []),
+    permissions: extractedPermissions,
     phoneNumber,
   };
 };
@@ -723,8 +811,13 @@ apiClient.interceptors.response.use(
       const isDefaultGenericMessage = !friendlyMessage || friendlyMessage === 'حدث خطأ أثناء الاتصال بالسيرفر. يرجى المحاولة لاحقاً.';
       if (status === 401 && isDefaultGenericMessage) {
         friendlyMessage = 'بيانات الدخول غير صحيحة أو هذا الحساب غير مسجل بالسيرفر.';
-      } else if (status === 403 && isDefaultGenericMessage) {
-        friendlyMessage = 'حسابك معلق وفي انتظار تفعيل الإدارة (Pending Approval)، أو ليس لديك صلاحية للدخول.';
+      } else if (status === 403) {
+        error.isForbidden = true;
+        if (isDefaultGenericMessage) {
+          friendlyMessage = originalRequest?.url?.includes('/Authentication/')
+            ? 'حسابك معلق وفي انتظار تفعيل الإدارة (Pending Approval)، أو ليس لديك صلاحية للدخول.'
+            : 'ليس لديك صلاحية للوصول إلى هذا القسم.';
+        }
       } else if (status === 404 && isDefaultGenericMessage) {
         friendlyMessage = 'المورد أو العضو المطلوب غير موجود بالسيستم.';
       } else if (status === 409 && isDefaultGenericMessage) {
@@ -844,8 +937,8 @@ export const authService = {
    * GET /Users/me
    * Hydrates user profile, roles ([{ id, name }]), and profiles ({ customerId, employeeId, trainerId })
    */
-  async getMe(fallbackEmail = '') {
-    const response = await apiClient.get('/Users/me', { skipCache: true });
+  async getMe(fallbackEmail = '', { force = false } = {}) {
+    const response = await apiClient.get('/Users/me', force ? { skipCache: true } : {});
     const hydratedUser = normalizeMeResponse(response.data, fallbackEmail);
     if (hydratedUser) {
       setAuthTokens({ userInfo: hydratedUser, fallbackEmail });
@@ -1390,11 +1483,16 @@ export const attendanceService = {
   async checkIn({ code, customerCode, lockerId, selectedLockerId }) {
     const memberCode = (code || customerCode || '').trim();
     const rawLockerId = lockerId ?? selectedLockerId;
+    const hasValidLocker =
+      rawLockerId !== undefined &&
+      rawLockerId !== null &&
+      rawLockerId !== '' &&
+      !Number.isNaN(Number(rawLockerId)) &&
+      Number(rawLockerId) > 0;
     const payload = {
       code: String(memberCode).trim(),
-      lockerId: Number(rawLockerId),
+      ...(hasValidLocker ? { lockerId: Number(rawLockerId) } : {}),
     };
-    console.log('Check-in Payload:', payload);
     try {
       const response = await apiClient.post('/Attendances/check-in', payload);
       return response.data || { success: true };

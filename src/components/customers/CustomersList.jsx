@@ -188,6 +188,17 @@ export const CustomersList = ({ onOpenNewSubscription = null }) => {
     fetchTabCounts();
   };
 
+  if (isAddCustomerModalOpen) {
+    return (
+      <AddCustomerModal
+        isFullPage={true}
+        isOpen={true}
+        onClose={() => setIsAddCustomerModalOpen(false)}
+        onCustomerAdded={handleCustomerAdded}
+      />
+    );
+  }
+
   return (
     <div className="space-y-4 sm:space-y-6 font-cairo">
       {/* Top Banner & Quick Overview */}
@@ -632,13 +643,6 @@ export const CustomersList = ({ onOpenNewSubscription = null }) => {
           </div>
         )}
       </div>
-
-      {/* Direct Add Customer Modal */}
-      <AddCustomerModal
-        isOpen={isAddCustomerModalOpen}
-        onClose={() => setIsAddCustomerModalOpen(false)}
-        onCustomerAdded={handleCustomerAdded}
-      />
 
       {/* Edit Customer Modal */}
       <CustomerEditModal

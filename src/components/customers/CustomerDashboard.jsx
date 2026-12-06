@@ -91,15 +91,13 @@ export const CustomerDashboard = () => {
     return () => clearInterval(timer);
   }, []);
 
-  // Fetch Member Profile, Live Occupancy, and Active Attendance/Locker
-  const loadMemberData = async () => {
-    if (typeof document !== 'undefined' && document.hidden) return;
+  // Fetch Member Profile & Live Occupancy ONLY on initial open (2 requests total)
+  const loadMemberData = async (forceRefresh = false) => {
+    if (!forceRefresh && typeof document !== 'undefined' && document.hidden) return;
     try {
-      const now = new Date();
-      const [profileRes, occupancyRes, activeGymAttRes] = await Promise.allSettled([
+      const [profileRes, occupancyRes] = await Promise.allSettled([
         customerService.getCustomerMe(),
         attendanceService.getCurrentOccupancy(),
-        attendanceService.getAttendances({ isCurrentlyAttending: true, pageSize: 100 }),
       ]);
 
       let normalized = null;
@@ -143,76 +141,27 @@ export const CustomerDashboard = () => {
         setProfile(normalized);
       }
 
-      // Check Real-Time Attendance & Locker Assignment
+      // Check local active session fallback (no admin endpoint or eager calendar fetch)
       let currentSession = null;
       const targetId = normalized?.id || user?.id;
-
-      // 1. Check member attendances for this month directly from backend API
-      if (targetId) {
-        try {
-          const myAttendances = await customersService.getCustomerAttendances(
-            targetId,
-            now.getMonth() + 1,
-            now.getFullYear()
-          );
-          const attList = Array.isArray(myAttendances?.attendances) ? myAttendances.attendances : [];
-          const activeItem = attList.find((a) => a.isCurrentlyAttending || !a.checkOutAt);
-          if (activeItem) {
-            currentSession = {
-              isInside: true,
-              checkInTime: activeItem.checkInAt,
-              lockerId: activeItem.lockerId,
-              lockerNumber: activeItem.lockerNumber || activeItem.lockerId,
-              attendanceCode: activeItem.attendanceCode || normalized.code,
-            };
-          }
-        } catch (myAttErr) {
-          console.warn('Could not fetch customer personal attendances for active session:', myAttErr);
-        }
-      }
-
-      // 2. Cross-check with general active attendances from gym
-      if (!currentSession && activeGymAttRes.status === 'fulfilled' && activeGymAttRes.value) {
-        const gData = activeGymAttRes.value;
-        const gList = Array.isArray(gData?.data) ? gData.data : (Array.isArray(gData) ? gData : []);
-        const match = gList.find(
-          (a) =>
-            (targetId && (Number(a.customerId) === Number(targetId) || Number(a.id) === Number(targetId))) ||
-            (normalized?.code && a.attendanceCode && String(a.attendanceCode).toLowerCase() === String(normalized.code).toLowerCase()) ||
-            (normalized?.email && a.customerEmail && a.customerEmail.toLowerCase() === normalized.email.toLowerCase())
+      try {
+        const activeList = JSON.parse(localStorage.getItem('gym_active_members') || '[]');
+        const memberCode = normalized?.code || (targetId ? `ID-${targetId}` : null);
+        const inside = activeList.find(
+          (m) =>
+            (memberCode && m.code === memberCode) ||
+            (normalized?.code && String(m.code).toLowerCase() === String(normalized.code).toLowerCase())
         );
-        if (match) {
+        if (inside) {
           currentSession = {
             isInside: true,
-            checkInTime: match.checkInAt,
-            lockerId: match.lockerId,
-            lockerNumber: match.lockerNumber || match.lockerId,
-            attendanceCode: match.attendanceCode || normalized.code,
+            checkInTime: inside.checkInTime || inside.timestamp,
+            lockerId: inside.lockerId,
+            lockerNumber: inside.lockerNumber || inside.lockerId,
+            attendanceCode: inside.code,
           };
         }
-      }
-
-      // 3. Fallback to localStorage active members
-      if (!currentSession) {
-        try {
-          const activeList = JSON.parse(localStorage.getItem('gym_active_members') || '[]');
-          const memberCode = normalized?.code || (targetId ? `ID-${targetId}` : null);
-          const inside = activeList.find(
-            (m) =>
-              (memberCode && m.code === memberCode) ||
-              (normalized?.code && String(m.code).toLowerCase() === String(normalized.code).toLowerCase())
-          );
-          if (inside) {
-            currentSession = {
-              isInside: true,
-              checkInTime: inside.checkInTime || inside.timestamp,
-              lockerId: inside.lockerId,
-              lockerNumber: inside.lockerNumber || inside.lockerId,
-              attendanceCode: inside.code,
-            };
-          }
-        } catch {}
-      }
+      } catch {}
 
       setActiveSession(currentSession);
 
@@ -237,7 +186,7 @@ export const CustomerDashboard = () => {
 
   const handleManualRefresh = () => {
     setRefreshing(true);
-    loadMemberData();
+    loadMemberData(true);
   };
 
   const memberCode = (profile?.code && String(profile.code).trim() && !String(profile.code).startsWith('ID-')) 

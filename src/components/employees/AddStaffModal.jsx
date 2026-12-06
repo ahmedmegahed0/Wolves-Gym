@@ -18,6 +18,8 @@ import {
   AlertCircle,
   ChevronDown,
   UserPlus,
+  Check,
+  ArrowRight,
 } from 'lucide-react';
 import { usersService } from '../../services/usersService';
 import { rolesService } from '../../services/rolesService';
@@ -27,7 +29,7 @@ import { useToast } from '../../context/ToastContext';
 import useDebounce from '../../hooks/useDebounce';
 import ToggleSwitch from '../common/ToggleSwitch';
 
-export const AddStaffModal = ({ isOpen, onClose, onSuccess }) => {
+export const AddStaffModal = ({ isOpen = true, isFullPage = false, onClose, onSuccess }) => {
   const { success: toastSuccess, error: toastError } = useToast();
 
   const [formData, setFormData] = useState({
@@ -47,7 +49,7 @@ export const AddStaffModal = ({ isOpen, onClose, onSuccess }) => {
 
   const [availableRoles, setAvailableRoles] = useState([]);
   const [rolesLoading, setRolesLoading] = useState(false);
-  const [emailStatus, setEmailStatus] = useState('idle'); // 'idle' | 'checking' | 'available' | 'taken'
+  const [emailStatus, setEmailStatus] = useState('idle');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -55,7 +57,6 @@ export const AddStaffModal = ({ isOpen, onClose, onSuccess }) => {
 
   const debouncedEmail = useDebounce(formData.email, 450);
 
-  // Load dynamic roles from GET /roles/list
   useEffect(() => {
     if (!isOpen) return;
     let mounted = true;
@@ -76,7 +77,6 @@ export const AddStaffModal = ({ isOpen, onClose, onSuccess }) => {
     };
   }, [isOpen]);
 
-  // Real-time email availability check
   useEffect(() => {
     const clean = String(debouncedEmail || '').trim();
     if (!isOpen || !clean || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
@@ -99,7 +99,6 @@ export const AddStaffModal = ({ isOpen, onClose, onSuccess }) => {
     return () => controller.abort();
   }, [debouncedEmail, isOpen]);
 
-  // Detect if "Trainer" role is selected
   const isTrainerRoleSelected = useMemo(() => {
     return formData.roleIds.some((id) => {
       const roleObj = availableRoles.find((r) => Number(r.id) === Number(id));
@@ -112,8 +111,8 @@ export const AddStaffModal = ({ isOpen, onClose, onSuccess }) => {
 
   const toggleRoleId = (roleObj) => {
     const idNum = Number(roleObj.id);
-    const isTrainer = String(roleObj.name || '').toLowerCase().includes('trainer') ||
-      String(roleObj.name || '').toLowerCase().includes('coach');
+    const roleLower = String(roleObj.name || '').toLowerCase();
+    const isTrainer = roleLower.includes('trainer') || roleLower.includes('coach');
 
     setFormData((prev) => {
       const exists = prev.roleIds.includes(idNum);
@@ -121,13 +120,10 @@ export const AddStaffModal = ({ isOpen, onClose, onSuccess }) => {
         ? prev.roleIds.filter((id) => id !== idNum)
         : [...prev.roleIds, idNum];
 
-      // Auto-enable Trainer Profile card when Trainer role is selected
-      const shouldAutoEnableTrainer = !exists && isTrainer;
-
       return {
         ...prev,
         roleIds: nextRoles,
-        hasTrainerProfile: shouldAutoEnableTrainer ? true : prev.hasTrainerProfile,
+        hasTrainerProfile: !exists && isTrainer ? true : prev.hasTrainerProfile,
       };
     });
 
@@ -139,7 +135,7 @@ export const AddStaffModal = ({ isOpen, onClose, onSuccess }) => {
   const validate = () => {
     const errs = {};
     if (!formData.name.trim() || formData.name.trim().length < 3) {
-      errs.name = 'يرجى إدخال الاسم بالكامل (3 أحرف على الأقل)';
+      errs.name = 'يرجى إدخال الاسم الكامل (3 أحرف على الأقل)';
     }
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -150,11 +146,11 @@ export const AddStaffModal = ({ isOpen, onClose, onSuccess }) => {
     }
 
     if (!formData.phoneNumber.trim() || formData.phoneNumber.trim().length < 10) {
-      errs.phoneNumber = 'يرجى إدخال رقم هاتف صحيح (10 أرقام على الأقل)';
+      errs.phoneNumber = 'يرجى إدخال رقم موبايل صحيح (10 أرقام على الأقل)';
     }
 
     if (!formData.password || formData.password.length < 8) {
-      errs.password = 'كلمة المرور يجب أن لا تقل عن 8 أحرف/أرقام';
+      errs.password = 'كلمة المرور يجب أن لا تقل عن 8 أحرف أو أرقام';
     }
 
     if (formData.confirmPassword !== formData.password) {
@@ -162,17 +158,17 @@ export const AddStaffModal = ({ isOpen, onClose, onSuccess }) => {
     }
 
     if (!formData.roleIds || formData.roleIds.length === 0) {
-      errs.roleIds = 'يرجى اختيار دور واحد على الأقل';
+      errs.roleIds = 'يرجى اختيار دور وظيفي واحد على الأقل';
     }
 
     if (formData.hasEmployeeProfile) {
       if (formData.salary === '' || Number(formData.salary) < 0) {
-        errs.salary = 'يرجى إدخال راتب صحيح (0 أو أكثر)';
+        errs.salary = 'يرجى إدخال راتب أساسي صحيح';
       }
     }
 
     if (isTrainerRoleSelected && !formData.hasTrainerProfile) {
-      errs.trainerProfile = 'يجب تفعيل كارت ملف التدريب عند اختيار دور Trainer';
+      errs.trainerProfile = 'يجب إبقاء ملف التدريب مفعلاً عند اختيار دور المدرب';
     }
 
     if (formData.hasTrainerProfile) {
@@ -213,8 +209,8 @@ export const AddStaffModal = ({ isOpen, onClose, onSuccess }) => {
       const res = await usersService.createStaffUser(payload);
 
       toastSuccess(
-        'تم إضافة عضو الفريق بنجاح',
-        `تم إنشاء حساب "${payload.name}" وربط الصلاحيات والملفات المحددة.`
+        'تمت الإضافة بنجاح',
+        `تم إنشاء حساب "${payload.name}" وتفعيل الصلاحيات المحددة.`
       );
 
       if (onSuccess) onSuccess(res);
@@ -224,7 +220,7 @@ export const AddStaffModal = ({ isOpen, onClose, onSuccess }) => {
       const data = err.response?.data;
       let msg = 'تعذر إنشاء حساب عضو الفريق.';
       if (Array.isArray(data?.errors)) {
-        msg = data.errors.map((e) => translateServerErrorMessage(e.description || e)).join(' • ');
+        msg = data.errors.map((item) => translateServerErrorMessage(item.description || item)).join(' • ');
       } else if (data?.errors && typeof data.errors === 'object') {
         msg = Object.values(data.errors).flat().map(translateServerErrorMessage).join(' • ');
       } else if (data?.detail || data?.title) {
@@ -236,58 +232,86 @@ export const AddStaffModal = ({ isOpen, onClose, onSuccess }) => {
     }
   };
 
-  return (
-    <AnimatePresence>
-      <div
-        dir="rtl"
-        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md overflow-y-auto font-cairo"
-      >
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 15 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 15 }}
-          transition={{ duration: 0.2 }}
-          className="relative w-full max-w-2xl bg-[#0c0c0e] border border-white/10 rounded-3xl shadow-2xl overflow-hidden flex flex-col my-auto max-h-[92vh]"
-        >
-          <div className="absolute top-0 right-0 left-0 h-1 bg-gradient-to-r from-amber-500/0 via-amber-400 to-amber-500/0" />
-
-          {/* Header */}
-          <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 bg-[#141417]/70 shrink-0">
+  const formContent = (
+    <div dir="rtl" className={isFullPage ? 'space-y-6 font-cairo' : 'relative w-full max-w-4xl bg-[#09090b] border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col my-auto max-h-[92vh]'}>
+      {isFullPage ? (
+        /* Full-Page Top Breadcrumb & Back Bar */
+        <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl bg-[#16161a] hover:bg-zinc-800 text-zinc-200 border border-zinc-800 text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <ArrowRight className="w-4 h-4 text-amber-400" />
+              <span>رجوع لدليل الفريق</span>
+            </button>
+            <div className="h-6 w-px bg-zinc-800 hidden sm:block" />
+            <div>
+              <div className="flex items-center gap-2 text-xs text-zinc-400">
+                <span>فريق العمل والصلاحيات</span>
+                <span>/</span>
+                <span className="text-amber-400 font-bold">إضافة عضو جديد</span>
+              </div>
+              <h3 className="text-base font-black text-white mt-0.5">إضافة عضو جديد لفريق العمل</h3>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="h-1 w-full bg-gradient-to-r from-amber-500/0 via-amber-400 to-amber-500/0" />
+          <div className="flex items-center justify-between px-6 py-4 bg-[#121215] border-b border-zinc-800 shrink-0">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
                 <UserPlus className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-base font-black text-white">إضافة عضو فريق عمل جديد</h3>
-                <p className="text-xs text-zinc-400">إنشاء موحد (حساب أساسي + أدوار + صفات تشغيلية اختيارية)</p>
+                <h3 className="text-base font-black text-white">إضافة عضو جديد لفريق العمل</h3>
+                <p className="text-xs text-zinc-400">أدخل بيانات الحساب واختر الأدوار والملفات التشغيلية المناسبة</p>
               </div>
             </div>
             <button
               type="button"
               onClick={onClose}
-              className="p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+              className="p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
+        </>
+      )}
 
-          {/* Body */}
-          <form onSubmit={handleSubmit} className="p-6 overflow-y-auto gold-scrollbar space-y-5">
-            {/* Section 1: Identity & Roles */}
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                {/* Name */}
-                <div className="space-y-1">
+      {/* Form Body */}
+      <form onSubmit={handleSubmit} className={isFullPage ? 'space-y-5' : 'p-6 overflow-y-auto gold-scrollbar space-y-5'}>
+            {/* Card 1: Account & Roles (Always Open) */}
+            <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-5 space-y-5">
+              <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3">
+                <div className="flex items-center gap-2.5">
+                  <ShieldCheck className="w-4 h-4 text-amber-400" />
+                  <h4 className="text-sm font-black text-white">بيانات الحساب والصلاحيات</h4>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <span className="text-xs text-zinc-400">حالة الحساب</span>
+                  <ToggleSwitch
+                    checked={formData.isActive}
+                    onChange={(val) => setFormData((p) => ({ ...p, isActive: val }))}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Full Name */}
+                <div className="space-y-1.5">
                   <label className="text-xs font-bold text-zinc-300 flex items-center gap-1.5">
                     <User className="w-3.5 h-3.5 text-amber-400" />
-                    الاسم بالكامل <span className="text-rose-400">*</span>
+                    الاسم الكامل <span className="text-rose-400">*</span>
                   </label>
                   <input
                     type="text"
                     value={formData.name}
                     onChange={(e) => setFormData((p) => ({ ...p, name: e.target.value }))}
                     placeholder="مثال: أحمد محمود"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#141417] border border-white/10 text-sm text-white focus:outline-none focus:border-amber-400"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#16161a] border border-zinc-800 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500"
                   />
                   {errors.name && (
                     <p className="text-[11px] text-rose-400 flex items-center gap-1">
@@ -296,11 +320,11 @@ export const AddStaffModal = ({ isOpen, onClose, onSuccess }) => {
                   )}
                 </div>
 
-                {/* Phone */}
-                <div className="space-y-1">
+                {/* Phone Number */}
+                <div className="space-y-1.5">
                   <label className="text-xs font-bold text-zinc-300 flex items-center gap-1.5">
                     <Phone className="w-3.5 h-3.5 text-amber-400" />
-                    رقم الهاتف <span className="text-rose-400">*</span>
+                    رقم الموبايل <span className="text-rose-400">*</span>
                   </label>
                   <input
                     type="tel"
@@ -308,7 +332,7 @@ export const AddStaffModal = ({ isOpen, onClose, onSuccess }) => {
                     value={formData.phoneNumber}
                     onChange={(e) => setFormData((p) => ({ ...p, phoneNumber: e.target.value }))}
                     placeholder="01012345678"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#141417] border border-white/10 text-sm text-white font-mono focus:outline-none focus:border-amber-400"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#16161a] border border-zinc-800 text-sm text-white font-mono placeholder-zinc-500 focus:outline-none focus:border-amber-500"
                   />
                   {errors.phoneNumber && (
                     <p className="text-[11px] text-rose-400 flex items-center gap-1">
@@ -316,49 +340,47 @@ export const AddStaffModal = ({ isOpen, onClose, onSuccess }) => {
                     </p>
                   )}
                 </div>
-              </div>
 
-              {/* Email with live availability check */}
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-zinc-300 flex items-center justify-between">
-                  <span className="flex items-center gap-1.5">
-                    <Mail className="w-3.5 h-3.5 text-amber-400" />
-                    البريد الإلكتروني <span className="text-rose-400">*</span>
-                  </span>
-                  {emailStatus === 'checking' && (
-                    <span className="text-[11px] text-zinc-400 flex items-center gap-1">
-                      <Loader2 className="w-3 h-3 animate-spin" /> جاري التحقق...
+                {/* Email */}
+                <div className="space-y-1.5 md:col-span-2">
+                  <label className="text-xs font-bold text-zinc-300 flex items-center justify-between">
+                    <span className="flex items-center gap-1.5">
+                      <Mail className="w-3.5 h-3.5 text-amber-400" />
+                      البريد الإلكتروني <span className="text-rose-400">*</span>
                     </span>
+                    {emailStatus === 'checking' && (
+                      <span className="text-[11px] text-zinc-400 flex items-center gap-1">
+                        <Loader2 className="w-3 h-3 animate-spin" /> جاري التحقق...
+                      </span>
+                    )}
+                    {emailStatus === 'available' && (
+                      <span className="text-[11px] text-emerald-400 flex items-center gap-1">
+                        <CheckCircle2 className="w-3 h-3" /> البريد متاح
+                      </span>
+                    )}
+                    {emailStatus === 'taken' && (
+                      <span className="text-[11px] text-rose-400 flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3" /> البريد مسجل بالفعل
+                      </span>
+                    )}
+                  </label>
+                  <input
+                    type="email"
+                    dir="ltr"
+                    value={formData.email}
+                    onChange={(e) => setFormData((p) => ({ ...p, email: e.target.value }))}
+                    placeholder="member@wolvesgym.com"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#16161a] border border-zinc-800 text-sm text-white font-mono placeholder-zinc-500 focus:outline-none focus:border-amber-500"
+                  />
+                  {errors.email && (
+                    <p className="text-[11px] text-rose-400 flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3" /> {errors.email}
+                    </p>
                   )}
-                  {emailStatus === 'available' && (
-                    <span className="text-[11px] text-emerald-400 flex items-center gap-1">
-                      <CheckCircle2 className="w-3 h-3" /> متاح للتسجيل
-                    </span>
-                  )}
-                  {emailStatus === 'taken' && (
-                    <span className="text-[11px] text-rose-400 flex items-center gap-1">
-                      <AlertCircle className="w-3 h-3" /> مسجل مسبقاً
-                    </span>
-                  )}
-                </label>
-                <input
-                  type="email"
-                  dir="ltr"
-                  value={formData.email}
-                  onChange={(e) => setFormData((p) => ({ ...p, email: e.target.value }))}
-                  placeholder="staff@gymify.com"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#141417] border border-white/10 text-sm text-white font-mono focus:outline-none focus:border-amber-400"
-                />
-                {errors.email && (
-                  <p className="text-[11px] text-rose-400 flex items-center gap-1">
-                    <AlertCircle className="w-3 h-3" /> {errors.email}
-                  </p>
-                )}
-              </div>
+                </div>
 
-              {/* Passwords */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div className="space-y-1">
+                {/* Password */}
+                <div className="space-y-1.5">
                   <label className="text-xs font-bold text-zinc-300 flex items-center gap-1.5">
                     <Lock className="w-3.5 h-3.5 text-amber-400" />
                     كلمة المرور <span className="text-rose-400">*</span>
@@ -370,12 +392,12 @@ export const AddStaffModal = ({ isOpen, onClose, onSuccess }) => {
                       value={formData.password}
                       onChange={(e) => setFormData((p) => ({ ...p, password: e.target.value }))}
                       placeholder="••••••••"
-                      className="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-[#141417] border border-white/10 text-sm text-white font-mono focus:outline-none focus:border-amber-400"
+                      className="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-[#16161a] border border-zinc-800 text-sm text-white font-mono focus:outline-none focus:border-amber-500"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
-                      className="absolute inset-y-0 right-2.5 flex items-center text-zinc-500 hover:text-white cursor-pointer"
+                      className="absolute inset-y-0 right-3 flex items-center text-zinc-500 hover:text-white cursor-pointer"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -387,7 +409,8 @@ export const AddStaffModal = ({ isOpen, onClose, onSuccess }) => {
                   )}
                 </div>
 
-                <div className="space-y-1">
+                {/* Confirm Password */}
+                <div className="space-y-1.5">
                   <label className="text-xs font-bold text-zinc-300 flex items-center gap-1.5">
                     <Lock className="w-3.5 h-3.5 text-amber-400" />
                     تأكيد كلمة المرور <span className="text-rose-400">*</span>
@@ -399,12 +422,12 @@ export const AddStaffModal = ({ isOpen, onClose, onSuccess }) => {
                       value={formData.confirmPassword}
                       onChange={(e) => setFormData((p) => ({ ...p, confirmPassword: e.target.value }))}
                       placeholder="••••••••"
-                      className="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-[#141417] border border-white/10 text-sm text-white font-mono focus:outline-none focus:border-amber-400"
+                      className="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-[#16161a] border border-zinc-800 text-sm text-white font-mono focus:outline-none focus:border-amber-500"
                     />
                     <button
                       type="button"
                       onClick={() => setShowConfirmPassword((v) => !v)}
-                      className="absolute inset-y-0 right-2.5 flex items-center text-zinc-500 hover:text-white cursor-pointer"
+                      className="absolute inset-y-0 right-3 flex items-center text-zinc-500 hover:text-white cursor-pointer"
                     >
                       {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -417,19 +440,18 @@ export const AddStaffModal = ({ isOpen, onClose, onSuccess }) => {
                 </div>
               </div>
 
-              {/* Dynamic Roles Multi-Select */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-zinc-300 flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
-                  الأدوار والصلاحيات (`roleIds`) <span className="text-rose-400">*</span>
+              {/* Roles Multi-Select Clickable Cards */}
+              <div className="space-y-2 pt-2">
+                <label className="text-xs font-bold text-zinc-300 block">
+                  الأدوار الوظيفية <span className="text-rose-400">*</span>
                 </label>
                 {rolesLoading ? (
-                  <div className="px-4 py-2.5 rounded-xl bg-[#141417] border border-white/10 text-xs text-zinc-400 flex items-center gap-2">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
-                    <span>جاري تحميل الأدوار...</span>
+                  <div className="p-3 rounded-xl bg-[#16161a] border border-zinc-800 text-xs text-zinc-400 flex items-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin text-amber-400" />
+                    <span>جاري تحميل قائمة الأدوار...</span>
                   </div>
                 ) : (
-                  <div className="flex flex-wrap gap-2 p-3 rounded-xl bg-[#141417] border border-white/10">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
                     {availableRoles.map((roleObj) => {
                       const isSelected = formData.roleIds.includes(Number(roleObj.id));
                       const info = getEmployeeRoleInfo(roleObj);
@@ -438,13 +460,22 @@ export const AddStaffModal = ({ isOpen, onClose, onSuccess }) => {
                           key={roleObj.id}
                           type="button"
                           onClick={() => toggleRoleId(roleObj)}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                          className={`p-3 rounded-xl border text-right transition-all cursor-pointer flex items-center justify-between gap-2 ${
                             isSelected
-                              ? 'bg-amber-500/20 text-amber-300 border-amber-400 shadow-sm'
-                              : 'bg-zinc-900/80 text-zinc-400 border-zinc-800 hover:text-white hover:border-zinc-700'
+                              ? 'bg-amber-500/10 border-amber-500 text-amber-300'
+                              : 'bg-[#16161a] border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-700'
                           }`}
                         >
-                          {info?.name || roleObj.name}
+                          <span className="text-xs font-bold truncate">{info?.name || roleObj.name}</span>
+                          <span
+                            className={`w-4 h-4 rounded-md flex items-center justify-center shrink-0 border ${
+                              isSelected
+                                ? 'bg-amber-500 border-amber-400 text-zinc-950'
+                                : 'border-zinc-700 bg-zinc-900'
+                            }`}
+                          >
+                            {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                          </span>
                         </button>
                       );
                     })}
@@ -456,176 +487,201 @@ export const AddStaffModal = ({ isOpen, onClose, onSuccess }) => {
                   </p>
                 )}
               </div>
-
-              {/* Account Active Toggle */}
-              <div className="flex items-center justify-between p-3 rounded-xl bg-[#141417] border border-white/10">
-                <div>
-                  <span className="text-xs font-bold text-white block">تفعيل الحساب للدخول للنظام</span>
-                  <span className="text-[11px] text-zinc-400">يمكن للعضو تسجيل الدخول فور الإنشاء</span>
-                </div>
-                <ToggleSwitch
-                  checked={formData.isActive}
-                  onChange={(val) => setFormData((p) => ({ ...p, isActive: val }))}
-                />
-              </div>
             </div>
 
-            {/* Section 2: Expandable Accordion Cards */}
-            <div className="space-y-3 pt-2 border-t border-white/10">
-              <p className="text-xs font-black text-amber-400 uppercase tracking-wider">
-                الصفات التشغيلية المرفقة (اختياري حسب الدور)
-              </p>
-
-              {/* Card 1: Employee Profile */}
-              <div className="rounded-2xl bg-[#141417] border border-white/10 overflow-hidden">
-                <div className="flex items-center justify-between px-4 py-3">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
-                      <Briefcase className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <span className="text-xs font-bold text-white flex items-center gap-2">
-                        ملف التوظيف والراتب (Employee Profile)
-                        <ChevronDown className={`w-3.5 h-3.5 text-zinc-500 transition-transform ${formData.hasEmployeeProfile ? 'rotate-180 text-amber-400' : ''}`} />
-                      </span>
-                      <span className="text-[11px] text-zinc-400">فعّله إذا كان العضو يتقاضى راتباً شهرياً ثابتاً</span>
-                    </div>
+            {/* Card 2: Employee Profile Accordion */}
+            <div
+              className={`rounded-2xl bg-[#121215] border transition-colors overflow-hidden ${
+                formData.hasEmployeeProfile ? 'border-amber-500/50' : 'border-zinc-800'
+              }`}
+            >
+              <div className="flex items-center justify-between px-5 py-3.5">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
+                    <Briefcase className="w-4 h-4" />
                   </div>
-                  <ToggleSwitch
-                    checked={formData.hasEmployeeProfile}
-                    onChange={(val) => setFormData((p) => ({ ...p, hasEmployeeProfile: val }))}
-                  />
+                  <div>
+                    <span className="text-sm font-bold text-white flex items-center gap-2">
+                      ملف التوظيف والراتب
+                      <ChevronDown
+                        className={`w-4 h-4 text-zinc-500 transition-transform ${
+                          formData.hasEmployeeProfile ? 'rotate-180 text-amber-400' : ''
+                        }`}
+                      />
+                    </span>
+                    <span className="text-xs text-zinc-400">
+                      فعّله إذا كان العضو يتقاضى راتباً شهرياً ثابتاً
+                    </span>
+                  </div>
                 </div>
+                <ToggleSwitch
+                  checked={formData.hasEmployeeProfile}
+                  onChange={(val) => setFormData((p) => ({ ...p, hasEmployeeProfile: val }))}
+                />
+              </div>
 
-                {formData.hasEmployeeProfile && (
-                  <div className="px-4 pb-4 pt-2 border-t border-white/5 space-y-2">
+              {formData.hasEmployeeProfile && (
+                <div className="px-5 pb-5 pt-3 border-t border-zinc-800/80 space-y-2 bg-[#16161a]/60">
+                  <label className="text-xs font-bold text-zinc-300 flex items-center gap-1.5">
+                    <DollarSign className="w-3.5 h-3.5 text-amber-400" />
+                    الراتب الأساسي (ج.م) <span className="text-rose-400">*</span>
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="100"
+                    value={formData.salary}
+                    onChange={(e) => setFormData((p) => ({ ...p, salary: e.target.value }))}
+                    placeholder="6000"
+                    className="w-full sm:max-w-xs px-3.5 py-2.5 rounded-xl bg-[#09090b] border border-zinc-800 text-sm text-white font-mono focus:outline-none focus:border-amber-500"
+                  />
+                  {errors.salary && (
+                    <p className="text-[11px] text-rose-400 flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3" /> {errors.salary}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Card 3: Trainer Profile Accordion */}
+            <div
+              className={`rounded-2xl bg-[#121215] border transition-colors overflow-hidden ${
+                errors.trainerProfile
+                  ? 'border-rose-500/60'
+                  : formData.hasTrainerProfile
+                    ? 'border-amber-500/50'
+                    : 'border-zinc-800'
+              }`}
+            >
+              <div className="flex items-center justify-between px-5 py-3.5">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
+                    <Dumbbell className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <span className="text-sm font-bold text-white flex items-center gap-2 flex-wrap">
+                      ملف التدريب
+                      {isTrainerRoleSelected && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                          مطلوب لدور المدرب
+                        </span>
+                      )}
+                      <ChevronDown
+                        className={`w-4 h-4 text-zinc-500 transition-transform ${
+                          formData.hasTrainerProfile ? 'rotate-180 text-amber-400' : ''
+                        }`}
+                      />
+                    </span>
+                    <span className="text-xs text-zinc-400">
+                      تحديد سنوات الخبرة وحالة الإتاحة لحجز الاشتراكات الخاصة
+                    </span>
+                  </div>
+                </div>
+                <ToggleSwitch
+                  checked={formData.hasTrainerProfile}
+                  onChange={(val) => {
+                    setFormData((p) => ({ ...p, hasTrainerProfile: val }));
+                    if (errors.trainerProfile) {
+                      setErrors((p) => ({ ...p, trainerProfile: null }));
+                    }
+                  }}
+                />
+              </div>
+
+              {errors.trainerProfile && (
+                <div className="px-5 pb-3 text-xs text-rose-400 flex items-center gap-1.5 font-semibold">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{errors.trainerProfile}</span>
+                </div>
+              )}
+
+              {formData.hasTrainerProfile && (
+                <div className="px-5 pb-5 pt-3 border-t border-zinc-800/80 grid grid-cols-1 sm:grid-cols-2 gap-4 bg-[#16161a]/60">
+                  <div className="space-y-1.5">
                     <label className="text-xs font-bold text-zinc-300 flex items-center gap-1.5">
-                      <DollarSign className="w-3.5 h-3.5 text-amber-400" />
-                      الراتب الشهري (ج.م) <span className="text-rose-400">*</span>
+                      <Clock className="w-3.5 h-3.5 text-amber-400" />
+                      سنوات الخبرة <span className="text-rose-400">*</span>
                     </label>
                     <input
                       type="number"
                       min="0"
-                      step="100"
-                      value={formData.salary}
-                      onChange={(e) => setFormData((p) => ({ ...p, salary: e.target.value }))}
-                      placeholder="6000"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-black/50 border border-white/10 text-sm text-white font-mono focus:outline-none focus:border-amber-400"
+                      value={formData.yearsOfExperience}
+                      onChange={(e) => setFormData((p) => ({ ...p, yearsOfExperience: e.target.value }))}
+                      placeholder="4"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090b] border border-zinc-800 text-sm text-white font-mono focus:outline-none focus:border-amber-500"
                     />
-                    {errors.salary && (
+                    {errors.yearsOfExperience && (
                       <p className="text-[11px] text-rose-400 flex items-center gap-1">
-                        <AlertCircle className="w-3 h-3" /> {errors.salary}
+                        <AlertCircle className="w-3 h-3" /> {errors.yearsOfExperience}
                       </p>
                     )}
                   </div>
-                )}
-              </div>
 
-              {/* Card 2: Trainer Profile */}
-              <div className={`rounded-2xl bg-[#141417] border overflow-hidden ${
-                errors.trainerProfile ? 'border-rose-500/60' : 'border-white/10'
-              }`}>
-                <div className="flex items-center justify-between px-4 py-3">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-400">
-                      <Dumbbell className="w-4 h-4" />
-                    </div>
+                  <div className="flex items-center justify-between p-3.5 rounded-xl bg-[#09090b] border border-zinc-800 self-end">
                     <div>
-                      <span className="text-xs font-bold text-white flex items-center gap-2 flex-wrap">
-                        ملف التدريب (Trainer Profile)
-                        {isTrainerRoleSelected && (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                            مطلوب للرول المختارة
-                          </span>
-                        )}
-                      </span>
-                      <span className="text-[11px] text-zinc-400">سنوات الخبرة وإتاحة الحجز للاشتراكات الخاصة</span>
+                      <span className="text-xs font-bold text-white block">متاح للحجز</span>
+                      <span className="text-[11px] text-zinc-400">يستقبل متدربين جدد</span>
                     </div>
+                    <ToggleSwitch
+                      checked={formData.isAvailable}
+                      onChange={(val) => setFormData((p) => ({ ...p, isAvailable: val }))}
+                    />
                   </div>
-                  <ToggleSwitch
-                    checked={formData.hasTrainerProfile}
-                    onChange={(val) => {
-                      setFormData((p) => ({ ...p, hasTrainerProfile: val }));
-                      if (errors.trainerProfile) {
-                        setErrors((p) => ({ ...p, trainerProfile: null }));
-                      }
-                    }}
-                  />
                 </div>
-
-                {errors.trainerProfile && (
-                  <div className="px-4 pb-3 text-[11px] text-rose-400 flex items-center gap-1 font-semibold">
-                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                    <span>{errors.trainerProfile}</span>
-                  </div>
-                )}
-
-                {formData.hasTrainerProfile && (
-                  <div className="px-4 pb-4 pt-2 border-t border-white/5 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-zinc-300 flex items-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5 text-sky-400" />
-                        سنوات الخبرة <span className="text-rose-400">*</span>
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        value={formData.yearsOfExperience}
-                        onChange={(e) => setFormData((p) => ({ ...p, yearsOfExperience: e.target.value }))}
-                        placeholder="4"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-black/50 border border-white/10 text-sm text-white font-mono focus:outline-none focus:border-amber-400"
-                      />
-                      {errors.yearsOfExperience && (
-                        <p className="text-[11px] text-rose-400 flex items-center gap-1">
-                          <AlertCircle className="w-3 h-3" /> {errors.yearsOfExperience}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex items-center justify-between p-3 rounded-xl bg-black/40 border border-white/10 self-end">
-                      <div>
-                        <span className="text-xs font-bold text-white block">متاح للحجز</span>
-                        <span className="text-[10px] text-zinc-400">يستقبل متدربين جدد</span>
-                      </div>
-                      <ToggleSwitch
-                        checked={formData.isAvailable}
-                        onChange={(val) => setFormData((p) => ({ ...p, isAvailable: val }))}
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
+              )}
             </div>
 
-            {/* Footer Actions */}
-            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-white/10">
+            {/* Footer */}
+            <div className="flex items-center justify-end gap-3 pt-3 border-t border-zinc-800">
               <button
                 type="button"
                 onClick={onClose}
                 disabled={submitting}
-                className="px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 text-xs font-bold border border-zinc-800 cursor-pointer"
+                className="px-5 py-2.5 rounded-xl bg-[#16161a] hover:bg-zinc-800 text-zinc-300 text-xs font-bold border border-zinc-800 cursor-pointer"
               >
                 إلغاء
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-black text-xs font-black shadow-gold-glow flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                className="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-50 transition-colors"
               >
                 {submitting ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>جاري الإنشاء...</span>
+                    <span>جاري الحفظ...</span>
                   </>
                 ) : (
                   <>
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>إنشاء عضو الفريق</span>
+                    <span>حفظ وإضافة العضو</span>
                   </>
                 )}
               </button>
             </div>
           </form>
+    </div>
+  );
+
+  if (isFullPage) {
+    return formContent;
+  }
+
+  return (
+    <AnimatePresence>
+      <div
+        dir="rtl"
+        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md overflow-y-auto font-cairo"
+      >
+        <motion.div
+          initial={{ opacity: 0, scale: 0.96, y: 12 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.96, y: 12 }}
+          transition={{ duration: 0.2 }}
+          className="w-full max-w-4xl"
+        >
+          {formContent}
         </motion.div>
       </div>
     </AnimatePresence>

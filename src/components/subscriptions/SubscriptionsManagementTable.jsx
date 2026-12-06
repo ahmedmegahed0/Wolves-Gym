@@ -36,6 +36,8 @@ import {
 } from '../../services/subscriptionsService';
 import useDebounce from '../../hooks/useDebounce';
 import { useToast } from '../../context/ToastContext';
+import { useAuth } from '../../context/AuthContext';
+import { hasCapability } from '../../utils/rolePermissions';
 import FreezeSubscriptionModal from './FreezeSubscriptionModal';
 import UnfreezeModal from './UnfreezeModal';
 import CancelSubscriptionModal from './CancelSubscriptionModal';
@@ -51,6 +53,9 @@ export const SubscriptionsManagementTable = ({
   isEmbedded = false 
 }) => {
   const { success: toastSuccess, error: toastError } = useToast();
+  const { user } = useAuth();
+  const canCreateSubscription = hasCapability(user, 'subscriptionsCreate');
+  const canManageSubscriptionActions = hasCapability(user, 'subscriptionActions');
 
   const [subscriptions, setSubscriptions] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -121,6 +126,38 @@ export const SubscriptionsManagementTable = ({
 
   const totalPages = Math.ceil(totalCount / pageSize) || 1;
 
+  // Full-Page Sub-View: Freeze Subscription
+  if (selectedSubForFreeze && canManageSubscriptionActions) {
+    return (
+      <FreezeSubscriptionModal
+        isFullPage={true}
+        isOpen={true}
+        subscription={selectedSubForFreeze}
+        onClose={() => setSelectedSubForFreeze(null)}
+        onSuccess={(updated) => {
+          handleItemUpdated(updated);
+          fetchSubscriptions(true);
+        }}
+      />
+    );
+  }
+
+  // Full-Page Sub-View: Cancel Subscription
+  if (selectedSubForCancel && canManageSubscriptionActions) {
+    return (
+      <CancelSubscriptionModal
+        isFullPage={true}
+        isOpen={true}
+        subscription={selectedSubForCancel}
+        onClose={() => setSelectedSubForCancel(null)}
+        onSuccess={(updated) => {
+          handleItemUpdated(updated);
+          fetchSubscriptions(true);
+        }}
+      />
+    );
+  }
+
   return (
     <div dir="rtl" className="w-full space-y-6 font-cairo">
       {/* Top Header & Actions Ribbon */}
@@ -154,14 +191,16 @@ export const SubscriptionsManagementTable = ({
             <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin text-amber-400' : ''}`} />
           </button>
 
-          <button
-            type="button"
-            onClick={handleOpenNewSub}
-            className="py-3 px-5 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-black font-black text-xs shadow-lg shadow-amber-500/20 transition-all flex items-center gap-2"
-          >
-            <Plus className="w-4 h-4 stroke-[3]" />
-            <span>تسجيل اشتراك جديد</span>
-          </button>
+          {canCreateSubscription && (
+            <button
+              type="button"
+              onClick={handleOpenNewSub}
+              className="py-3 px-5 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-black font-black text-xs shadow-lg shadow-amber-500/20 transition-all flex items-center gap-2 cursor-pointer"
+            >
+              <Plus className="w-4 h-4 stroke-[3]" />
+              <span>تسجيل اشتراك جديد</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -377,13 +416,13 @@ export const SubscriptionsManagementTable = ({
                             <FileText className="w-4 h-4" />
                           </button>
 
-                          {/* Conditional Actions */}
-                          {isStatusActive && (
+                          {/* Conditional Actions (only when user has subscriptionActions capability) */}
+                          {canManageSubscriptionActions && isStatusActive && (
                             <>
                               <button
                                 type="button"
                                 onClick={() => setSelectedSubForFreeze(sub)}
-                                className="p-2 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 border border-cyan-500/20 transition-colors"
+                                className="p-2 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 border border-cyan-500/20 transition-colors cursor-pointer"
                                 title="تجميد الاشتراك"
                               >
                                 <Snowflake className="w-4 h-4" />
@@ -391,7 +430,7 @@ export const SubscriptionsManagementTable = ({
                               <button
                                 type="button"
                                 onClick={() => setSelectedSubForCancel(sub)}
-                                className="p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 transition-colors"
+                                className="p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 transition-colors cursor-pointer"
                                 title="إلغاء الاشتراك"
                               >
                                 <AlertTriangle className="w-4 h-4" />
@@ -399,7 +438,7 @@ export const SubscriptionsManagementTable = ({
                             </>
                           )}
 
-                          {isStatusFrozen && (
+                          {canManageSubscriptionActions && isStatusFrozen && (
                             <>
                               <button
                                 type="button"
@@ -476,12 +515,12 @@ export const SubscriptionsManagementTable = ({
                       <span>تفاصيل</span>
                     </button>
 
-                    {isStatusActive && (
+                    {canManageSubscriptionActions && isStatusActive && (
                       <>
                         <button
                           type="button"
                           onClick={() => setSelectedSubForFreeze(sub)}
-                          className="px-3 py-1.5 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-xs text-cyan-400 font-bold flex items-center gap-1"
+                          className="px-3 py-1.5 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-xs text-cyan-400 font-bold flex items-center gap-1 cursor-pointer"
                         >
                           <Snowflake className="w-3.5 h-3.5" />
                           <span>تجميد</span>
@@ -489,7 +528,7 @@ export const SubscriptionsManagementTable = ({
                         <button
                           type="button"
                           onClick={() => setSelectedSubForCancel(sub)}
-                          className="px-3 py-1.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs text-rose-400 font-bold flex items-center gap-1"
+                          className="px-3 py-1.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs text-rose-400 font-bold flex items-center gap-1 cursor-pointer"
                         >
                           <AlertTriangle className="w-3.5 h-3.5" />
                           <span>إلغاء</span>
@@ -497,7 +536,7 @@ export const SubscriptionsManagementTable = ({
                       </>
                     )}
 
-                    {isStatusFrozen && (
+                    {canManageSubscriptionActions && isStatusFrozen && (
                       <>
                         <button
                           type="button"
@@ -612,25 +651,10 @@ export const SubscriptionsManagementTable = ({
         )}
       </div>
 
-      {/* Action Modals */}
-      <FreezeSubscriptionModal
-        isOpen={Boolean(selectedSubForFreeze)}
-        subscription={selectedSubForFreeze}
-        onClose={() => setSelectedSubForFreeze(null)}
-        onSuccess={handleItemUpdated}
-      />
-
       <UnfreezeModal
-        isOpen={Boolean(selectedSubForUnfreeze)}
+        isOpen={Boolean(selectedSubForUnfreeze) && canManageSubscriptionActions}
         subscription={selectedSubForUnfreeze}
         onClose={() => setSelectedSubForUnfreeze(null)}
-        onSuccess={handleItemUpdated}
-      />
-
-      <CancelSubscriptionModal
-        isOpen={Boolean(selectedSubForCancel)}
-        subscription={selectedSubForCancel}
-        onClose={() => setSelectedSubForCancel(null)}
         onSuccess={handleItemUpdated}
       />
 
@@ -638,9 +662,9 @@ export const SubscriptionsManagementTable = ({
         isOpen={Boolean(selectedSubForDetails)}
         subscription={selectedSubForDetails}
         onClose={() => setSelectedSubForDetails(null)}
-        onOpenFreeze={(sub) => setSelectedSubForFreeze(sub)}
-        onOpenUnfreeze={(sub) => setSelectedSubForUnfreeze(sub)}
-        onOpenCancel={(sub) => setSelectedSubForCancel(sub)}
+        onOpenFreeze={canManageSubscriptionActions ? (sub) => setSelectedSubForFreeze(sub) : null}
+        onOpenUnfreeze={canManageSubscriptionActions ? (sub) => setSelectedSubForUnfreeze(sub) : null}
+        onOpenCancel={canManageSubscriptionActions ? (sub) => setSelectedSubForCancel(sub) : null}
       />
 
       <CreateSubscriptionModal

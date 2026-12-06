@@ -19,14 +19,19 @@ import {
   Clock
 } from 'lucide-react';
 import { subscriptionsService, formatCurrency, PAYMENT_METHODS } from '../../services/subscriptionsService';
+import { hasCapability } from '../../utils/rolePermissions';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 
 /**
  * FinancialSummaryWidget Component
- * Operation Manager & Executive Dashboard Widget for Treasury, Revenue, and Payment Methods distribution.
+ * Executive Dashboard Widget for Treasury, Revenue, and Payment Methods distribution.
  */
 export const FinancialSummaryWidget = ({ isStandalone = false }) => {
   const { error: toastError } = useToast();
+  const { user } = useAuth();
+
+  const canAccessFinancial = hasCapability(user, 'financialSummary');
 
   // Date filters
   const [fromDate, setFromDate] = useState(() => {
@@ -193,8 +198,11 @@ export const FinancialSummaryWidget = ({ isStandalone = false }) => {
   }, [fromDate, toDate]);
 
   useEffect(() => {
+    if (!canAccessFinancial) return;
     fetchSummary();
-  }, [fetchSummary]);
+  }, [canAccessFinancial, fetchSummary]);
+
+  if (!canAccessFinancial) return null;
 
   return (
     <div dir="rtl" className="w-full space-y-6 font-cairo">

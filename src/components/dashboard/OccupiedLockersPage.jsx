@@ -97,6 +97,7 @@ export const OccupiedLockersPage = ({
       setLockers(lockersList);
       setActiveAttendances(attendeesList);
     } catch (err) {
+      if (err.isForbidden || err.response?.status === 403) return;
       console.error('Failed to load lockers and attendees:', err);
       toastError('خطأ في التحميل', 'تعذر تحميل بيانات اللوكرات.');
     } finally {

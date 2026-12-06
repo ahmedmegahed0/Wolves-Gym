@@ -19,6 +19,7 @@ import FinancialSummaryWidget from '../subscriptions/FinancialSummaryWidget';
 import CreateSubscriptionModal from '../subscriptions/CreateSubscriptionModal';
 import { useAuth } from '../../context/AuthContext';
 import { getRoleMeta } from '../../services/apiClient';
+import { hasCapability } from '../../utils/rolePermissions';
 
 /**
  * PackagesDashboard Component
@@ -32,7 +33,8 @@ export const PackagesDashboard = ({
   const { user } = useAuth();
   const roleMeta = getRoleMeta(user?.role);
   const isCustomer = roleMeta.role === 'Customer';
-  const canAccessFinancial = ['OperationManager', 'Manager', 'SuperAdmin'].includes(roleMeta.role);
+  const canAccessFinancial = hasCapability(user, 'financialSummary');
+  const canManagePackages = hasCapability(user, 'packagesManagement');
 
   // Active sub-tab: 'subscriptions' | 'financial' | 'packages'
   const [activeTab, setActiveTab] = useState(() => {
@@ -46,8 +48,8 @@ export const PackagesDashboard = ({
 
   return (
     <div dir="rtl" className="w-full text-zinc-100 font-cairo space-y-6">
-      {/* Top Segmented Navigation Tabs (for non-customer staff) */}
-      {!isCustomer && (
+      {/* Top Segmented Navigation Tabs (only when standalone, hidden when embedded in AttendanceDashboard) */}
+      {!isCustomer && !isEmbedded && (
         <div className="flex flex-wrap items-center justify-between gap-4 p-2.5 rounded-3xl bg-[#141417] border border-white/10 shadow-xl">
           <div className="flex items-center gap-2">
             {/* Subscriptions Tab */}
@@ -81,18 +83,20 @@ export const PackagesDashboard = ({
             )}
 
             {/* Packages Management Tab */}
-            <button
-              type="button"
-              onClick={() => setActiveTab('packages')}
-              className={`flex items-center gap-2 px-5 py-2.5 rounded-2xl text-xs font-bold transition-all duration-200 ${
-                activeTab === 'packages'
-                  ? 'bg-amber-500 text-black shadow-lg shadow-amber-500/20 font-black'
-                  : 'text-zinc-400 hover:text-white hover:bg-zinc-800/60'
-              }`}
-            >
-              <Crown className="w-4 h-4" />
-              <span>كتالوج الباقات والعروض</span>
-            </button>
+            {canManagePackages && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('packages')}
+                className={`flex items-center gap-2 px-5 py-2.5 rounded-2xl text-xs font-bold transition-all duration-200 ${
+                  activeTab === 'packages'
+                    ? 'bg-amber-500 text-black shadow-lg shadow-amber-500/20 font-black'
+                    : 'text-zinc-400 hover:text-white hover:bg-zinc-800/60'
+                }`}
+              >
+                <Crown className="w-4 h-4" />
+                <span>كتالوج الباقات والعروض</span>
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -134,7 +138,7 @@ export const PackagesDashboard = ({
             exit={{ opacity: 0, y: -10 }}
             transition={{ duration: 0.15 }}
           >
-            {isCustomer ? (
+            {isCustomer || !canManagePackages ? (
               <PackagesPricingGrid onOpenNewSubscription={handleOpenSub} />
             ) : (
               <PackagesAdminManagement

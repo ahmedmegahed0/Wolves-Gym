@@ -161,6 +161,7 @@ export const TrainerKpiReports = ({
       });
       setSummaryData(res || null);
     } catch (err) {
+      if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return;
       console.error('Error fetching KPI summary:', err);
       toastError('تعذر تحميل ملخص التقييمات', err.message || 'حدث خطأ أثناء جلب ملخص الأداء.');
     } finally {
@@ -226,27 +227,37 @@ export const TrainerKpiReports = ({
   const kpiItems = Array.isArray(rawKpis) ? rawKpis : [];
   const tier = getScoreTier(overallAvg);
 
-  // Total evaluations count across all items
   const totalEvaluationsCount = useMemo(() => {
     return kpiItems.reduce((acc, item) => acc + (Number(item.evaluationCount) || 0), 0);
   }, [kpiItems]);
+
+  const hasEvaluations = totalEvaluationsCount > 0 && overallAvg !== '—';
+  const effectiveTier = hasEvaluations
+    ? tier
+    : {
+        label: 'لم يُقيَّم بعد',
+        color: 'text-sky-300',
+        bgColor: 'bg-sky-500/10 border-sky-500/20',
+        barGradient: 'from-zinc-700 to-zinc-600',
+        badgeBg: 'bg-sky-500/10 text-sky-300 border-sky-500/20',
+      };
 
   const initial = trainer?.name 
     ? trainer.name.replace(/كابتن\s*/g, '').slice(0, 1).toUpperCase() 
     : 'W';
 
   const content = (
-    <div dir="rtl" className="space-y-6 font-tajawal">
+    <div dir="rtl" className="space-y-6 font-tajawal w-full max-w-full overflow-hidden">
       {/* ============================================================== */}
       {/* 1. MODAL HEADER WITH TRAINER HERO PROFILE                       */}
       {/* ============================================================== */}
-      <div className="relative pb-5 border-b border-zinc-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="relative pb-5 border-b border-zinc-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4 w-full max-w-full">
         {/* Glow accent */}
         <div className="absolute -top-6 -right-6 w-32 h-32 bg-amber-500/10 rounded-full blur-2xl pointer-events-none" />
 
-        <div className="flex items-center gap-4 relative z-10">
+        <div className="flex items-center gap-4 relative z-10 min-w-0">
           {/* Coach Avatar Ring */}
-          <div className="relative">
+          <div className="relative shrink-0">
             <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-500/20 via-zinc-900 to-black border-2 border-amber-500/50 flex items-center justify-center text-amber-400 font-bold text-xl shadow-[0_0_20px_rgba(245,158,11,0.25)] shrink-0 overflow-hidden">
               {trainer?.imageUrl ? (
                 <img src={trainer.imageUrl} alt={trainer.name} className="w-full h-full object-cover" />
@@ -257,12 +268,12 @@ export const TrainerKpiReports = ({
             <div className="absolute -bottom-1 -left-1 w-4 h-4 rounded-full bg-emerald-500 border-2 border-black" />
           </div>
 
-          <div>
+          <div className="min-w-0 break-words">
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-xl sm:text-2xl font-black text-white tracking-tight">
+              <h3 className="text-lg sm:text-2xl font-black text-white tracking-tight break-words">
                 سجل تقارير وتقييمات الكابتن
               </h3>
-              <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30 font-bold">
+              <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30 font-bold shrink-0">
                 ID #{trainerId}
               </span>
             </div>
@@ -293,89 +304,91 @@ export const TrainerKpiReports = ({
       </div>
 
       {/* ============================================================== */}
-      {/* 2. TAB CONTROLS & DATE FILTER BAR                               */}
+      {/* 2. COMPACT SINGLE-ROW TOOLBAR (TABS + DATE FILTERS)            */}
       {/* ============================================================== */}
-      <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-gradient-to-r from-[#121216] via-[#0d0d10] to-[#09090b] p-3 rounded-2xl border border-amber-500/20 shadow-lg">
-        {/* Navigation Tabs */}
-        <div className="flex items-center gap-1.5 bg-black/60 p-1.5 rounded-xl border border-zinc-800 shrink-0">
+      <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-[#121215] p-3 rounded-2xl border border-zinc-800/80 w-full max-w-full overflow-hidden">
+        {/* Segmented Pill Tabs */}
+        <div className="w-full grid grid-cols-2 sm:w-auto sm:inline-flex items-center gap-1.5 bg-[#09090b] p-1 rounded-xl border border-zinc-800/80 shrink-0">
           <button
             type="button"
             onClick={() => setActiveTab('summary')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all cursor-pointer ${
+            className={`px-2 py-2 text-xs sm:px-4 sm:py-2 sm:text-sm rounded-lg font-bold flex items-center justify-center text-center gap-2 transition-all cursor-pointer ${
               activeTab === 'summary'
-                ? 'bg-gradient-to-r from-amber-500 to-yellow-500 text-black shadow-gold-glow font-black scale-[1.02]'
-                : 'text-zinc-400 hover:text-white hover:bg-zinc-900/60'
+                ? 'bg-amber-500 text-zinc-950 font-bold shadow-sm'
+                : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60'
             }`}
           >
-            <BarChart2 className="w-4 h-4" />
-            <span>المتوسطات العامة (Overview)</span>
+            <BarChart2 className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">المتوسطات العامة</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('daily')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all cursor-pointer ${
+            className={`px-2 py-2 text-xs sm:px-4 sm:py-2 sm:text-sm rounded-lg font-bold flex items-center justify-center text-center gap-2 transition-all cursor-pointer ${
               activeTab === 'daily'
-                ? 'bg-gradient-to-r from-amber-500 to-yellow-500 text-black shadow-gold-glow font-black scale-[1.02]'
-                : 'text-zinc-400 hover:text-white hover:bg-zinc-900/60'
+                ? 'bg-amber-500 text-zinc-950 font-bold shadow-sm'
+                : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60'
             }`}
           >
-            <Calendar className="w-4 h-4" />
-            <span>التقييمات اليومية (Daily Logs)</span>
+            <Calendar className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">التقييمات اليومية</span>
           </button>
         </div>
 
         {/* Date Filter Inputs */}
-        <form onSubmit={handleApplyFilter} className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-2 bg-black/60 border border-zinc-800 hover:border-amber-500/30 rounded-xl px-3 py-1.5 transition-colors">
-            <span className="text-xs text-zinc-400 font-bold">من:</span>
+        <form onSubmit={handleApplyFilter} className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto">
+          <div className="flex items-center justify-between gap-2 bg-zinc-900/80 border border-zinc-800 rounded-xl px-3 py-2 w-full sm:w-auto">
+            <span className="text-xs text-zinc-400 font-bold shrink-0">من:</span>
             <input
               type="date"
               value={fromDate}
               onChange={(e) => setFromDate(e.target.value)}
-              className="bg-transparent text-xs text-white focus:outline-none font-mono cursor-pointer"
+              className="bg-transparent text-xs text-white focus:outline-none font-mono cursor-pointer w-full sm:w-auto"
             />
           </div>
 
-          <div className="flex items-center gap-2 bg-black/60 border border-zinc-800 hover:border-amber-500/30 rounded-xl px-3 py-1.5 transition-colors">
-            <span className="text-xs text-zinc-400 font-bold">إلى:</span>
+          <div className="flex items-center justify-between gap-2 bg-zinc-900/80 border border-zinc-800 rounded-xl px-3 py-2 w-full sm:w-auto">
+            <span className="text-xs text-zinc-400 font-bold shrink-0">إلى:</span>
             <input
               type="date"
               value={toDate}
               onChange={(e) => setToDate(e.target.value)}
-              className="bg-transparent text-xs text-white focus:outline-none font-mono cursor-pointer"
+              className="bg-transparent text-xs text-white focus:outline-none font-mono cursor-pointer w-full sm:w-auto"
             />
           </div>
 
-          <button
-            type="submit"
-            className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500/20 to-yellow-500/20 hover:from-amber-500 hover:to-yellow-500 text-amber-300 hover:text-black border border-amber-500/40 text-xs font-black transition-all hover:scale-105 active:scale-95 cursor-pointer shadow-sm"
-          >
-            تصفية
-          </button>
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <button
+              type="submit"
+              className="flex-1 sm:flex-initial w-full sm:w-auto justify-center px-4 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500 text-amber-300 hover:text-zinc-950 border border-amber-500/30 text-xs font-bold transition-colors cursor-pointer flex items-center"
+            >
+              تصفية
+            </button>
 
-          {(fromDate || toDate) && (
+            {(fromDate || toDate) && (
+              <button
+                type="button"
+                onClick={handleResetFilter}
+                className="flex-1 sm:flex-initial w-full sm:w-auto justify-center px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 text-xs font-bold cursor-pointer flex items-center"
+              >
+                إعادة ضبط
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={handleResetFilter}
-              className="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white border border-zinc-800 text-xs font-bold cursor-pointer transition-colors"
+              onClick={() => {
+                if (activeTab === 'summary') fetchSummary(true);
+                else fetchDailyEvaluations(true);
+              }}
+              disabled={refreshing}
+              className="p-2 rounded-xl bg-zinc-900/80 border border-zinc-800 text-amber-400 hover:bg-zinc-800 cursor-pointer shrink-0"
+              title="تحديث البيانات"
             >
-              إلغاء
+              <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
             </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => {
-              if (activeTab === 'summary') fetchSummary(true);
-              else fetchDailyEvaluations(true);
-            }}
-            disabled={refreshing}
-            className="p-2.5 rounded-xl bg-zinc-900 text-amber-400 hover:bg-zinc-800 border border-zinc-800 hover:border-amber-500/30 transition-all cursor-pointer"
-            title="تحديث البيانات"
-          >
-            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
-          </button>
+          </div>
         </form>
       </div>
 
@@ -384,50 +397,85 @@ export const TrainerKpiReports = ({
       {/* ============================================================== */}
       {activeTab === 'summary' && (
         <div className="space-y-5">
-          {/* Overall Average Luxury Hero Card */}
-          <div className="relative overflow-hidden p-6 sm:p-7 rounded-3xl bg-gradient-to-br from-[#18160f] via-[#101014] to-[#08080a] border border-amber-500/40 shadow-[0_0_35px_rgba(245,158,11,0.15)] flex flex-col md:flex-row items-center justify-between gap-6">
-            {/* Ambient gold glow */}
-            <div className="absolute top-0 right-1/4 w-64 h-64 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
+          {/* Overall Average Luxury Hero Card with Circular Progress Ring */}
+          <div className="relative overflow-hidden p-5 sm:p-7 rounded-2xl bg-[#121215] border border-zinc-800/80 flex flex-col md:flex-row items-center justify-between gap-6 w-full max-w-full">
+            <div className="flex flex-col sm:flex-row items-center gap-5 text-center sm:text-right relative z-10 min-w-0 w-full">
+              {/* Sleek Circular Progress Ring Gauge */}
+              {(() => {
+                const scoreNum = hasEvaluations ? Math.min(5, Math.max(0, Number(overallAvg) || 0)) : 0;
+                const radius = 44;
+                const circumference = 2 * Math.PI * radius;
+                const strokeDashoffset = circumference - (scoreNum / 5) * circumference;
+                return (
+                  <div className="relative w-28 h-28 flex items-center justify-center shrink-0">
+                    <svg className="w-28 h-28 -rotate-90" viewBox="0 0 100 100">
+                      <defs>
+                        <linearGradient id="kpiGoldRing" x1="0%" y1="0%" x2="100%" y2="100%">
+                          <stop offset="0%" stopColor="#f59e0b" />
+                          <stop offset="100%" stopColor="#fbbf24" />
+                        </linearGradient>
+                      </defs>
+                      <circle
+                        cx="50"
+                        cy="50"
+                        r={radius}
+                        fill="#09090b"
+                        stroke="#27272a"
+                        strokeWidth="7"
+                      />
+                      <circle
+                        cx="50"
+                        cy="50"
+                        r={radius}
+                        fill="transparent"
+                        stroke={hasEvaluations ? 'url(#kpiGoldRing)' : '#3f3f46'}
+                        strokeWidth="7"
+                        strokeLinecap="round"
+                        strokeDasharray={circumference}
+                        strokeDashoffset={strokeDashoffset}
+                        className="transition-all duration-700"
+                      />
+                    </svg>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center font-mono">
+                      <span className={`text-2xl font-black leading-none ${hasEvaluations ? 'text-amber-400' : 'text-zinc-400'}`}>
+                        {hasEvaluations ? overallAvg : '0.0'}
+                      </span>
+                      <span className="text-[10px] text-zinc-500 mt-1">من 5.0</span>
+                    </div>
+                  </div>
+                );
+              })()}
 
-            <div className="flex flex-col sm:flex-row items-center gap-5 text-center sm:text-right relative z-10">
-              {/* Massive Score Gauge Pill */}
-              <div className="relative group">
-                <div className="w-24 h-24 rounded-3xl bg-gradient-to-br from-amber-400 via-yellow-400 to-amber-600 text-black flex flex-col items-center justify-center font-mono shadow-[0_0_30px_rgba(245,158,11,0.4)] shrink-0">
-                  <span className="text-3xl sm:text-4xl font-black leading-none">{overallAvg}</span>
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-black/75 mt-0.5">من 5 نجوم</span>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-center sm:justify-start gap-2 flex-wrap">
-                  <span className={`text-xs font-black px-3 py-1 rounded-full border ${tier.badgeBg}`}>
-                    {tier.label}
+              <div className="space-y-1.5 min-w-0 break-words flex-1">
+                <div className="flex items-center justify-center sm:justify-start gap-2.5 flex-wrap">
+                  <span className={`text-xs font-bold px-3 py-1 rounded-full border ${effectiveTier.badgeBg}`}>
+                    {effectiveTier.label}
                   </span>
-                  <StarRating score={overallAvg} />
+                  <StarRating score={hasEvaluations ? overallAvg : 0} />
                 </div>
 
-                <h4 className="text-lg sm:text-xl font-black text-white">
+                <h4 className="text-base sm:text-lg font-black text-white break-words">
                   المتوسط التراكمي الشامل لأداء الكابتن
                 </h4>
 
-                <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed max-w-xl">
-                  محسوب تلقائياً عبر نظام KPIs المعتمد لتقييم الالتزام والانضباط الرياضي ومستوى التدريب.
+                <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed max-w-xl break-words">
+                  محسوب تلقائياً عبر نظام مؤشرات الأداء المعتمد لتقييم الالتزام والانضباط ومستوى التدريب.
                 </p>
               </div>
             </div>
 
             {/* Quick Metrics Badges */}
             <div className="flex sm:flex-col gap-2.5 shrink-0 w-full sm:w-auto relative z-10">
-              <div className="flex-1 sm:flex-initial p-3 rounded-2xl bg-black/60 border border-zinc-800 text-center sm:text-right">
+              <div className="flex-1 sm:flex-initial p-3 rounded-xl bg-[#09090b] border border-zinc-800/80 text-center sm:text-right">
                 <span className="text-[10px] text-zinc-500 block font-medium">إجمالي المعايير</span>
-                <span className="text-base sm:text-lg font-mono font-black text-amber-400">
+                <span className="text-base font-mono font-black text-amber-400">
                   {kpiItems.length} معايير
                 </span>
               </div>
 
-              <div className="flex-1 sm:flex-initial p-3 rounded-2xl bg-black/60 border border-zinc-800 text-center sm:text-right">
+              <div className="flex-1 sm:flex-initial p-3 rounded-xl bg-[#09090b] border border-zinc-800/80 text-center sm:text-right">
                 <span className="text-[10px] text-zinc-500 block font-medium">سجلات التقييم</span>
-                <span className="text-base sm:text-lg font-mono font-black text-white">
+                <span className="text-base font-mono font-black text-white">
                   {totalEvaluationsCount} تقييم
                 </span>
               </div>
@@ -435,24 +483,26 @@ export const TrainerKpiReports = ({
           </div>
 
           {/* Section Subtitle */}
-          <div className="flex items-center justify-between pt-2">
-            <h5 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
+          <div className="flex items-center justify-between pt-1">
+            <h5 className="text-sm font-black text-white flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-amber-400" />
-              <span>تفصيل تقييم مؤشرات الأداء (KPI Breakdown)</span>
+              <span>تفصيل تقييم مؤشرات الأداء</span>
             </h5>
             <span className="text-xs text-zinc-500">مقياس من 1 إلى 5 نجوم</span>
           </div>
 
           {/* Breakdown per KPI Item Grid */}
           {loadingSummary ? (
-            <div className="py-16 text-center text-zinc-400 font-bold animate-pulse text-sm bg-zinc-950/40 rounded-3xl border border-zinc-800/80">
+            <div className="py-16 text-center text-zinc-400 font-bold animate-pulse text-sm bg-[#121215] rounded-2xl border border-zinc-800/80">
               جاري احتساب متوسطات مؤشرات الأداء واستخراج النتائج...
             </div>
           ) : kpiItems.length === 0 ? (
-            <div className="py-14 text-center text-zinc-500 text-sm bg-zinc-950/40 rounded-3xl border border-zinc-800 space-y-2">
-              <AlertTriangle className="w-8 h-8 text-amber-500/50 mx-auto" />
-              <p className="font-bold text-zinc-300">لا توجد تقييمات مسجلة لهذا الكابتن حتى الآن.</p>
-              <p className="text-xs text-zinc-500">يمكنك تقييم أداء الكابتن عبر زر "تقييم أداء (KPIs)" في جدول الإدارة.</p>
+            <div className="py-12 px-4 text-center text-zinc-400 text-sm bg-[#121215] rounded-2xl border border-zinc-800/80 space-y-2">
+              <Award className="w-8 h-8 text-amber-500/40 mx-auto" />
+              <p className="font-bold text-zinc-200">لم يتم تسجيل تقييمات أداء لك في هذه الفترة</p>
+              <p className="text-xs text-zinc-400 max-w-md mx-auto">
+                ستظهر تقاريرك ومعاييرك هنا فور تقييمها من الإدارة.
+              </p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

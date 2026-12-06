@@ -20,6 +20,7 @@ import { useToast } from '../../context/ToastContext';
  */
 export const FreezeSubscriptionModal = ({
   isOpen,
+  isFullPage = false,
   onClose,
   subscription,
   onSuccess
@@ -113,6 +114,174 @@ export const FreezeSubscriptionModal = ({
 
   const customerName = subscription.customerName || subscription.customer?.name || `العضو #${subscription.customerId}`;
   const packageName = subscription.packageName || subscription.package?.name || `باقة #${subscription.packageId}`;
+
+  if (isFullPage) {
+    return (
+      <div dir="rtl" className="w-full space-y-6 font-cairo">
+        {/* Top Breadcrumb & Back Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-[#121215] border border-zinc-800">
+          <div className="flex items-center gap-2 text-xs sm:text-sm">
+            <span className="text-zinc-500 font-semibold">إدارة الاشتراكات</span>
+            <span className="text-zinc-600">/</span>
+            <span className="text-amber-400 font-black flex items-center gap-1.5">
+              <Snowflake className="w-4 h-4 text-cyan-400" />
+              <span>تجميد الاشتراك</span>
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={loading}
+            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-amber-400 border border-amber-500/30 text-xs font-bold transition-colors cursor-pointer"
+          >
+            <ArrowRight className="w-4 h-4" />
+            <span>رجوع لقائمة الاشتراكات</span>
+          </button>
+        </div>
+
+        {/* Upper Member & Package Summary Card */}
+        <div className="rounded-3xl bg-[#121215] border border-zinc-800 p-6 shadow-xl">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-zinc-800/80">
+            <div className="flex items-center gap-3.5">
+              <div className="w-12 h-12 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400 shrink-0">
+                <Snowflake className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-xl font-black text-white">تجميد الاشتراك مؤقتاً</h3>
+                <p className="text-xs text-zinc-400 mt-0.5">إيقاف مؤقت للعضوية وتمديد فترة الصلاحية تلقائياً</p>
+              </div>
+            </div>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-mono font-bold w-fit">
+              اشتراك #{subscription.id}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-5">
+            <div className="p-4 rounded-2xl bg-[#09090b] border border-zinc-800/80">
+              <span className="text-[11px] text-zinc-500 font-semibold block">اسم العضو</span>
+              <span className="text-sm font-black text-white mt-1 block">{customerName}</span>
+            </div>
+            <div className="p-4 rounded-2xl bg-[#09090b] border border-zinc-800/80">
+              <span className="text-[11px] text-zinc-500 font-semibold block">الباقة الحالية</span>
+              <span className="text-sm font-black text-amber-400 mt-1 block">{packageName}</span>
+            </div>
+            <div className="p-4 rounded-2xl bg-[#09090b] border border-zinc-800/80">
+              <span className="text-[11px] text-zinc-500 font-semibold block">تاريخ الانتهاء الحالي</span>
+              <span className="text-sm font-mono font-bold text-zinc-200 mt-1 block">
+                {subscription.expiresAt ? new Date(subscription.expiresAt).toLocaleDateString('ar-EG') : '—'}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Freeze Options Form Card */}
+        <form onSubmit={handleSubmit} className="rounded-3xl bg-[#121215] border border-zinc-800 p-6 space-y-6 shadow-xl">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Quick Duration Presets + Date Picker */}
+            <div className="space-y-5">
+              <div className="space-y-2">
+                <label className="block text-xs font-bold text-zinc-300">
+                  مدة التجميد المقترحة:
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {[
+                    { label: 'أسبوع (7 أيام)', days: 7 },
+                    { label: 'أسبوعين (14 يوم)', days: 14 },
+                    { label: 'شهر (30 يوم)', days: 30 }
+                  ].map((item) => (
+                    <button
+                      key={item.days}
+                      type="button"
+                      onClick={() => handleApplyDays(item.days)}
+                      className="py-2.5 px-3 rounded-xl bg-[#09090b] hover:bg-amber-500/10 border border-zinc-800 hover:border-amber-500/40 text-xs font-bold text-zinc-300 hover:text-amber-300 transition-all text-center cursor-pointer"
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label htmlFor="freezeEndDateFull" className="block text-xs font-bold text-zinc-300">
+                  تاريخ انتهاء التجميد (استئناف العضوية) <span className="text-rose-400">*</span>
+                </label>
+                <div className="relative">
+                  <input
+                    id="freezeEndDateFull"
+                    type="date"
+                    min={minDateStr}
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                    required
+                    className="w-full bg-[#09090b] border border-zinc-800 rounded-2xl px-4 py-3 text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-amber-500/50 transition-colors"
+                  />
+                  <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500 pointer-events-none" />
+                </div>
+                <p className="text-[11px] text-zinc-500">
+                  سيتوقف حساب المشترك عن احتساب أيام الاشتراك حتى هذا التاريخ، وتُمدد نهايته تلقائياً.
+                </p>
+              </div>
+            </div>
+
+            {/* Reason Field + Quick Chips */}
+            <div className="space-y-3">
+              <label htmlFor="freezeReasonFull" className="block text-xs font-bold text-zinc-300">
+                سبب التجميد
+              </label>
+              <textarea
+                id="freezeReasonFull"
+                rows={4}
+                placeholder="مثال: سفر مؤقت، إصابة رياضية، فترة امتحانات..."
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                className="w-full bg-[#09090b] border border-zinc-800 rounded-2xl p-4 text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-amber-500/50 transition-colors resize-none"
+              />
+
+              <div className="flex flex-wrap gap-2 pt-1">
+                {QUICK_REASONS.map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setReason(r)}
+                    className="text-xs px-3 py-1.5 rounded-xl bg-[#09090b] border border-zinc-800 hover:border-amber-500/40 text-zinc-400 hover:text-amber-300 transition-colors cursor-pointer"
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-center gap-3 pt-4 border-t border-zinc-800/80">
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full sm:flex-1 py-3.5 px-6 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-sm shadow-lg shadow-amber-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2 cursor-pointer"
+            >
+              {loading ? (
+                <div className="w-5 h-5 border-2 border-zinc-950 border-t-transparent rounded-full animate-spin" />
+              ) : (
+                <>
+                  <Snowflake className="w-4 h-4" />
+                  <span>تأكيد تجميد الاشتراك</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={loading}
+              className="w-full sm:w-auto py-3.5 px-8 rounded-2xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 font-bold text-sm border border-zinc-800 transition-colors cursor-pointer"
+            >
+              إلغاء والرجوع
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <AnimatePresence>

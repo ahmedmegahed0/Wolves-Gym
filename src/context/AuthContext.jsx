@@ -7,6 +7,8 @@ import {
   authService,
   normalizeRole,
   hasRole as checkUserRole,
+  hasPermission as checkUserPermission,
+  hasAnyPermission as checkUserAnyPermission,
   customerService,
   STORAGE_KEYS
 } from '../services/apiClient';
@@ -58,19 +60,15 @@ export const AuthProvider = ({ children }) => {
     const profiles = targetUser?.profiles || {};
     const fallbackRole = normalizeRole(targetUser?.role);
 
-    // 1. OperationManager -> /dashboard/operations
-    if (checkUserRole(targetUser, 'OperationManager') || fallbackRole === 'OperationManager') {
-      setActiveAuthView('dashboard');
-      navigate('/dashboard/operations', { replace: true });
-      return;
-    }
-
-    // 2. Receptionist, SuperAdmin, Admin, Manager -> /dashboard/reception
+    // 1. Admin / OperationManager / Manager / Receptionist -> /dashboard/reception
     if (
+      checkUserRole(targetUser, 'OperationManager') ||
       checkUserRole(targetUser, 'Receptionist') ||
+      checkUserRole(targetUser, 'Reception') ||
       checkUserRole(targetUser, 'SuperAdmin') ||
       checkUserRole(targetUser, 'Admin') ||
       checkUserRole(targetUser, 'Manager') ||
+      fallbackRole === 'OperationManager' ||
       fallbackRole === 'Receptionist' ||
       fallbackRole === 'SuperAdmin' ||
       fallbackRole === 'Manager'
@@ -80,14 +78,14 @@ export const AuthProvider = ({ children }) => {
       return;
     }
 
-    // 3. Trainer (via profiles.trainerId or role) -> /dashboard/under-construction
+    // 2. Trainer (via profiles.trainerId or role) -> /dashboard/trainer
     if (profiles.trainerId || checkUserRole(targetUser, 'Trainer') || fallbackRole === 'Trainer') {
-      setActiveAuthView('under-construction');
-      navigate('/dashboard/under-construction', { replace: true });
+      setActiveAuthView('trainer');
+      navigate('/dashboard/trainer', { replace: true });
       return;
     }
 
-    // 4. Customer (via profiles.customerId or role) -> check approvalStatus
+    // 3. Customer (via profiles.customerId or role) -> /dashboard/customer (or /pending-approval if unapproved)
     if (profiles.customerId || checkUserRole(targetUser, 'Customer') || fallbackRole === 'Customer') {
       try {
         let approvalStatus = targetUser?.approvalStatus;
@@ -103,22 +101,15 @@ export const AuthProvider = ({ children }) => {
           navigate('/pending-approval', { replace: true });
         }
       } catch {
-        setActiveAuthView('pending');
-        navigate('/pending-approval', { replace: true });
+        setActiveAuthView('member');
+        navigate('/dashboard/customer', { replace: true });
       }
       return;
     }
 
-    // 5. Generic Employee profile -> /dashboard/reception
-    if (profiles.employeeId) {
-      setActiveAuthView('dashboard');
-      navigate('/dashboard/reception', { replace: true });
-      return;
-    }
-
-    // 6. Fallback -> /dashboard/under-construction
-    setActiveAuthView('under-construction');
-    navigate('/dashboard/under-construction', { replace: true });
+    // 4. Generic Employee profile or fallback -> /dashboard/reception
+    setActiveAuthView('dashboard');
+    navigate('/dashboard/reception', { replace: true });
   }, [navigate]);
 
   useEffect(() => {
@@ -144,8 +135,8 @@ export const AuthProvider = ({ children }) => {
     window.addEventListener('gym_auth_logged_out', handleLoggedOut);
     window.addEventListener('gym_user_updated', handleUserUpdated);
 
-    // Hydrate /Users/me on initial mount if a token is already stored
-    if (getAccessToken()) {
+    // Hydrate /Users/me on initial mount only if token exists and user isn't already hydrated
+    if (getAccessToken() && !getUserInfo()?.id) {
       authService.getMe().then(updateAuthState).catch(() => {});
     }
 
@@ -379,6 +370,8 @@ export const AuthProvider = ({ children }) => {
         setIsProfileSettingsModalOpen,
         updateCurrentUser,
         hasRole,
+        hasPermission: (perm) => checkUserPermission(user, perm),
+        hasAnyPermission: (perms) => checkUserAnyPermission(user, perms),
         loading,
         login: handleLogin,
         register: handleRegister,

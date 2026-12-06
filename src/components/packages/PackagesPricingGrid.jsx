@@ -39,8 +39,6 @@ export const PackagesPricingGrid = ({ onOpenAdminManagement, isEmbedded = false,
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
-  const [durationFilter, setDurationFilter] = useState('all'); // 'all' | '30' | '90' | '180' | '365'
-  const [typeFilter, setTypeFilter] = useState('all'); // 'all' | '0' | '1' | '2'
 
   // Selected package for reception subscription guidance modal
   const [selectedPackage, setSelectedPackage] = useState(null);
@@ -80,21 +78,11 @@ export const PackagesPricingGrid = ({ onOpenAdminManagement, isEmbedded = false,
     fetchPackages();
   };
 
-  // Client-side duration & type filtering & sorting
+  // Hide private trainer packages from general public list (only show them when specifically viewing a trainer)
   const filteredPackages = packages.filter((pkg) => {
-    // Hide private trainer packages from general public list (only show them when specifically viewing a trainer)
     if (!trainerId && Number(pkg.type ?? 0) === 1) {
       return false;
     }
-    if (typeFilter !== 'all' && Number(pkg.type ?? 0) !== Number(typeFilter)) {
-      return false;
-    }
-    if (durationFilter === 'all') return true;
-    const days = Number(pkg.duration);
-    if (durationFilter === '30') return days <= 30;
-    if (durationFilter === '90') return days > 30 && days <= 90;
-    if (durationFilter === '180') return days > 90 && days <= 180;
-    if (durationFilter === '365') return days > 180;
     return true;
   });
 
@@ -160,56 +148,6 @@ export const PackagesPricingGrid = ({ onOpenAdminManagement, isEmbedded = false,
           )}
         </div>
 
-        {/* Package Type Filter Tabs */}
-        <div className="flex items-center gap-1 overflow-x-auto pb-1 lg:pb-0 scrollbar-none bg-zinc-950/80 p-1 rounded-2xl border border-zinc-800/80">
-          {(trainerId
-            ? [
-                { id: 'all', label: 'كافة باقات الكابتن' },
-                { id: '1', label: 'برايفت' },
-              ]
-            : [
-                { id: 'all', label: 'كافة الباقات العامة' },
-                { id: '0', label: 'عادية' },
-                { id: '2', label: 'خاصة مشتركة' },
-              ]
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setTypeFilter(tab.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-                typeFilter === tab.id
-                  ? 'bg-gradient-to-r from-amber-500 to-yellow-500 text-black shadow-gold-glow'
-                  : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Duration Filter Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0 scrollbar-none">
-          {[
-            { id: 'all', label: 'كل المدد' },
-            { id: '30', label: 'شهر' },
-            { id: '90', label: '3 شهور' },
-            { id: '180', label: '6 شهور' },
-            { id: '365', label: 'سنة كاملة' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setDurationFilter(tab.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
-                durationFilter === tab.id
-                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                  : 'bg-zinc-900 text-zinc-400 hover:text-white hover:bg-zinc-800 border border-zinc-800'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
         {/* Refresh Action */}
         <div className="flex items-center gap-2 self-end lg:self-auto">
           <button
@@ -268,7 +206,7 @@ export const PackagesPricingGrid = ({ onOpenAdminManagement, isEmbedded = false,
           {packages.length > 0 ? (
             <button
               type="button"
-              onClick={() => { setSearch(''); setDurationFilter('all'); }}
+              onClick={() => setSearch('')}
               className="px-4 py-2 rounded-xl bg-zinc-900 text-amber-400 border border-amber-500/30 text-xs font-bold hover:bg-zinc-800 transition-colors cursor-pointer"
             >
               إعادة تعيين الفلاتر

@@ -9,7 +9,7 @@ import RegisterForm from './RegisterForm';
 import ConfirmEmailForm from './ConfirmEmailForm';
 import ForgotPasswordWizard from './ForgotPasswordWizard';
 import { useAuth } from '../../context/AuthContext';
-import { normalizeRole } from '../../services/apiClient';
+import { normalizeRole, hasRole } from '../../services/apiClient';
 
 export const AuthContainer = ({ initialView }) => {
   const navigate = useNavigate();
@@ -24,13 +24,24 @@ export const AuthContainer = ({ initialView }) => {
   // If user is already authenticated, redirect directly to role-specific dashboard
   if (isAuthenticated) {
     const role = normalizeRole(user?.role);
-    if (role === 'Receptionist' || role === 'SuperAdmin' || role === 'Manager') {
+    if (
+      hasRole(user, 'SuperAdmin') ||
+      hasRole(user, 'Admin') ||
+      hasRole(user, 'OperationManager') ||
+      hasRole(user, 'Manager') ||
+      hasRole(user, 'Reception') ||
+      hasRole(user, 'Receptionist') ||
+      ['Receptionist', 'SuperAdmin', 'Manager', 'OperationManager'].includes(role)
+    ) {
       return <Navigate to="/dashboard/reception" replace />;
     }
-    if (role === 'Customer') {
-      return <Navigate to="/dashboard/customer" replace />;
+    if (hasRole(user, 'Trainer') || role === 'Trainer') {
+      return <Navigate to="/dashboard/trainer" replace />;
     }
-    return <Navigate to="/dashboard/under-construction" replace />;
+    if (hasRole(user, 'Customer') || role === 'Customer') {
+      return <Navigate to="/" replace />;
+    }
+    return <Navigate to="/dashboard/reception" replace />;
   }
 
   // View states

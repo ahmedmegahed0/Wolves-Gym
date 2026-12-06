@@ -97,6 +97,7 @@ export const KpisManagement = ({ isEmbedded = false }) => {
         setNextPage(Boolean(res?.hasNextPage || (pageNumber < (res?.totalPages || 1))));
       } catch (err) {
         if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') return;
+        if (err.isForbidden || err.response?.status === 403) return;
         console.error('Failed to fetch KPIs:', err);
         const errMsg = extractKpiErrorMessage(err, 'تعذر تحميل مؤشرات الأداء. يرجى التحقق من الاتصال.');
         toastError('خطأ في التحميل', errMsg);

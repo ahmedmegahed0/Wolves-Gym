@@ -32,7 +32,9 @@ import {
   Dumbbell,
   Target,
   Briefcase,
-  Loader2
+  Loader2,
+  CreditCard,
+  DollarSign
 } from 'lucide-react';
 import wolfLogo from '../assets/logo.png';
 import OccupancyCard from './OccupancyCard';
@@ -41,7 +43,8 @@ import CheckOutForm from './CheckOutForm';
 import RecentActivityFeed from './RecentActivityFeed';
 import CustomerProfileCard from './customers/CustomerProfileCard';
 import { canManageEmployees } from '../services/employeesService';
-import { STORAGE_KEYS, customerService, getRoleMeta } from '../services/apiClient';
+import { STORAGE_KEYS, customerService, getRoleMeta, hasRole } from '../services/apiClient';
+import { hasCapability, probeEndpointPermissions } from '../utils/rolePermissions';
 import { useAuth } from '../context/AuthContext';
 
 // Lazy-loaded secondary pages & modals to prevent downloading 100+ files on initial load
@@ -56,7 +59,7 @@ const CurrentlyInGymPage = lazy(() => import('./dashboard/CurrentlyInGymPage'));
 const TodayAttendancesPage = lazy(() => import('./dashboard/TodayAttendancesPage'));
 const OccupiedLockersPage = lazy(() => import('./dashboard/OccupiedLockersPage'));
 const PendingSubscriptionsPage = lazy(() => import('./dashboard/PendingSubscriptionsPage'));
-const CreateSubscriptionModal = lazy(() => import('./subscriptions/CreateSubscriptionModal'));
+const CreateSubscriptionView = lazy(() => import('./subscriptions/CreateSubscriptionView'));
 const UserProfileSettingsModal = lazy(() => import('./profile/UserProfileSettingsModal'));
 const ChangePasswordModal = lazy(() => import('./auth/ChangePasswordModal'));
 
@@ -89,6 +92,8 @@ export const AttendanceDashboard = ({ initialSection }) => {
     isAuthenticated,
     user,
     logout,
+    hasPermission,
+    hasAnyPermission,
     setActiveAuthView,
     isChangePasswordModalOpen,
     setIsChangePasswordModalOpen,
@@ -98,12 +103,18 @@ export const AttendanceDashboard = ({ initialSection }) => {
 
   const roleMeta = getRoleMeta(user?.role);
   const isOperationManager =
+    hasRole(user, 'OperationManager') ||
     roleMeta.role === 'OperationManager' ||
-    user?.role === 'OperationManager' ||
-    user?.roles?.includes('OperationManager');
-  const isManager = roleMeta.role === 'Manager' || user?.role === 'Manager';
-  const isSuperAdmin = roleMeta.role === 'SuperAdmin' || user?.role === 'SuperAdmin';
+    user?.role === 'OperationManager';
+  const isManager = hasRole(user, 'Manager') || roleMeta.role === 'Manager' || user?.role === 'Manager';
+  const isSuperAdmin =
+    hasRole(user, 'SuperAdmin') ||
+    hasRole(user, 'Admin') ||
+    roleMeta.role === 'SuperAdmin' ||
+    user?.role === 'SuperAdmin';
   const isReception =
+    hasRole(user, 'Receptionist') ||
+    hasRole(user, 'Reception') ||
     roleMeta.role === 'Receptionist' ||
     user?.role === 'Reception' ||
     user?.role === 'Receptionist';
@@ -120,26 +131,116 @@ export const AttendanceDashboard = ({ initialSection }) => {
         ? 'OPERATIONS'
         : 'GYM RECEPTION';
 
-  // Can manage KPIs: Strictly Operation Manager, Manager, or SuperAdmin (NEVER Reception)
-  const canAccessKpis = (isOperationManager || isManager || isSuperAdmin) && !isReception;
+  // Capability-gated sub-tabs for Subscriptions Hub & Team Hub using central ROLE_CAPABILITIES
+  const allowedSubscriptionsTabs = React.useMemo(() => {
+    const tabs = [];
+    if (hasCapability(user, 'subscriptions')) {
+      tabs.push({ id: 'subscriptions', label: 'إدارة الاشتراكات', icon: CreditCard });
+    }
+    if (hasCapability(user, 'financialSummary')) {
+      tabs.push({ id: 'financial', label: 'الخزينة والملخص المالي', icon: DollarSign });
+    }
+    if (hasCapability(user, 'packagesManagement')) {
+      tabs.push({ id: 'packages', label: 'إدارة الباقات', icon: Crown });
+    }
+    return tabs;
+  }, [user]);
 
-  // Can manage Employees: Receptionist, Reception, Admin, SuperAdmin, Owner, Manager, OperationManager
-  const canAccessEmployees = canManageEmployees(user) || isReception || isOperationManager || isManager || isSuperAdmin;
+  const allowedTeamTabs = React.useMemo(() => {
+    const tabs = [];
+    if (hasCapability(user, 'staffDirectory')) {
+      tabs.push({ id: 'all', label: 'كل الفريق والصلاحيات', icon: Users });
+    }
+    if (hasCapability(user, 'employees')) {
+      tabs.push({ id: 'employees', label: 'الموظفون والرواتب', icon: Briefcase });
+    }
+    if (hasCapability(user, 'trainers')) {
+      tabs.push({ id: 'trainers', label: 'كتيبة المدربين', icon: Dumbbell });
+    }
+    if (hasCapability(user, 'kpis')) {
+      tabs.push({ id: 'kpis', label: 'مؤشرات الأداء (KPIs)', icon: Target });
+    }
+    if (hasCapability(user, 'staffDirectory')) {
+      tabs.push({ id: 'admin-only', label: 'إداريون بدون راتب', icon: ShieldCheck });
+    }
+    return tabs;
+  }, [user]);
 
-  // Navigation main module tab: 'cards' | 'attendance' | 'lockers' | 'customers' | 'employees'
-  // Default is 'cards' as requested (الاولى من فوق خالص للكاردز)
+  const canCreateSubscription = hasCapability(user, 'subscriptionsCreate');
+  const canPerformAttendanceActions = hasCapability(user, 'attendanceActions');
+  const canAccessLockers = hasCapability(user, 'lockers');
+  const canAccessKpis = hasCapability(user, 'kpis');
+  const canAccessTeamHub = hasCapability(user, 'teamHub');
+  const canAccessEmployees = hasCapability(user, 'employees') || canManageEmployees(user);
+
+  // 4 Main Sidebar Modules: 'overview' | 'operations' | 'subscriptions-hub' | 'team-hub'
+  // (plus drill-down views: 'currently-in-gym' | 'today-attendances' | 'occupied-lockers' | 'pending-subscriptions')
   const [mainTab, setMainTab] = useState(() => {
-    if (isTrainer) return 'customers';
-    if (isGator) return 'attendance';
-    if (initialSection) return initialSection;
-    if (location.pathname === '/customers') return 'customers';
-    if (location.pathname.includes('/lockers')) return 'lockers';
-    if (location.pathname.includes('/packages') || location.pathname.includes('/subscriptions')) return 'packages';
-    if (location.pathname.includes('/kpis')) return 'kpis';
-    if (location.pathname.includes('/employees')) return 'employees';
-    if (location.pathname.includes('/attendance')) return 'attendance';
-    return 'cards';
+    if (isTrainer) return 'operations';
+    if (isGator) return 'operations';
+    if (initialSection === 'cards' || initialSection === 'overview') return 'overview';
+    if (['attendance', 'lockers', 'customers', 'operations'].includes(initialSection)) return 'operations';
+    if (['packages', 'subscriptions', 'subscriptions-hub'].includes(initialSection)) return 'subscriptions-hub';
+    if (['employees', 'trainers', 'kpis', 'team-hub'].includes(initialSection)) return 'team-hub';
+    if (location.pathname === '/customers' || location.pathname.includes('/lockers') || location.pathname.includes('/attendance')) return 'operations';
+    if (location.pathname.includes('/packages') || location.pathname.includes('/subscriptions')) return 'subscriptions-hub';
+    if (location.pathname.includes('/kpis') || location.pathname.includes('/employees')) return 'team-hub';
+    return 'overview';
   });
+
+  // Sub-tabs state for each grouped hub
+  const [operationsSubTab, setOperationsSubTab] = useState(() => {
+    if (isTrainer || location.pathname === '/customers' || initialSection === 'customers') return 'customers';
+    if (location.pathname.includes('/lockers') || initialSection === 'lockers') return 'lockers';
+    return 'attendance';
+  });
+
+  const [subscriptionsSubTab, setSubscriptionsSubTab] = useState(() => {
+    if ((location.pathname.includes('/packages') && !location.pathname.includes('/subscriptions')) && hasCapability(user, 'packagesManagement')) {
+      return 'packages';
+    }
+    return allowedSubscriptionsTabs[0]?.id || 'subscriptions';
+  });
+
+  const [teamSubTab, setTeamSubTab] = useState(() => {
+    if ((location.pathname.includes('/kpis') || initialSection === 'kpis') && hasCapability(user, 'kpis')) return 'kpis';
+    if (initialSection === 'trainers' && hasCapability(user, 'trainers')) return 'trainers';
+    return allowedTeamTabs[0]?.id || 'employees';
+  });
+
+  // Auto-select first allowed sub-tab if current sub-tab is not permitted
+  useEffect(() => {
+    if (allowedSubscriptionsTabs.length > 0 && !allowedSubscriptionsTabs.some((t) => t.id === subscriptionsSubTab)) {
+      setSubscriptionsSubTab(allowedSubscriptionsTabs[0].id);
+    }
+  }, [allowedSubscriptionsTabs, subscriptionsSubTab]);
+
+  useEffect(() => {
+    if (allowedTeamTabs.length > 0 && !allowedTeamTabs.some((t) => t.id === teamSubTab)) {
+      setTeamSubTab(allowedTeamTabs[0].id);
+    }
+  }, [allowedTeamTabs, teamSubTab]);
+
+  useEffect(() => {
+    if (!canAccessLockers && operationsSubTab === 'lockers') {
+      setOperationsSubTab('attendance');
+    }
+  }, [canAccessLockers, operationsSubTab]);
+
+  // One-time console capability audit when logged in as OperationManager
+  useEffect(() => {
+    if (isOperationManager && !window.__gymOpManagerProbed) {
+      window.__gymOpManagerProbed = true;
+      probeEndpointPermissions();
+    }
+  }, [isOperationManager]);
+
+  const navigateToModule = useCallback((tab, subTab = null) => {
+    setMainTab(tab);
+    if (tab === 'operations' && subTab) setOperationsSubTab(subTab);
+    if (tab === 'subscriptions-hub' && subTab) setSubscriptionsSubTab(subTab);
+    if (tab === 'team-hub' && subTab) setTeamSubTab(subTab);
+  }, []);
 
   // Collapsible sidebar state (persisted in localStorage)
   const [isCollapsed, setIsCollapsed] = useState(() => {
@@ -177,7 +278,19 @@ export const AttendanceDashboard = ({ initialSection }) => {
 
   // Sync with route changes
   useEffect(() => {
-    if (initialSection) {
+    if (!initialSection) return;
+    if (initialSection === 'cards' || initialSection === 'overview') {
+      setMainTab('overview');
+    } else if (['attendance', 'lockers', 'customers', 'operations'].includes(initialSection)) {
+      setMainTab('operations');
+      if (initialSection !== 'operations') setOperationsSubTab(initialSection);
+    } else if (['packages', 'subscriptions', 'subscriptions-hub'].includes(initialSection)) {
+      setMainTab('subscriptions-hub');
+      if (initialSection !== 'subscriptions-hub') setSubscriptionsSubTab(initialSection);
+    } else if (['employees', 'trainers', 'kpis', 'team-hub'].includes(initialSection)) {
+      setMainTab('team-hub');
+      setTeamSubTab(initialSection === 'employees' || initialSection === 'team-hub' ? 'all' : initialSection);
+    } else {
       setMainTab(initialSection);
     }
   }, [initialSection]);
@@ -283,7 +396,7 @@ export const AttendanceDashboard = ({ initialSection }) => {
   };
 
   const handleSelectMemberForCheckout = (memberCode) => {
-    setMainTab('attendance');
+    navigateToModule('operations', 'attendance');
     setActiveTab('check-out');
     setTimeout(() => {
       const checkoutEl = document.getElementById('checkout-panel');
@@ -297,64 +410,37 @@ export const AttendanceDashboard = ({ initialSection }) => {
   const totalCheckInsToday = activities.filter((a) => a.type === 'check-in').length;
   const occupiedLockerCount = activeMembers.filter((m) => m.lockerId).length;
 
-  // Streamlined Sidebar Navigation Items (Reduced wording & Clean Aesthetics)
+  // Streamlined 4-Item Sidebar Navigation (+ Home)
   const navItems = [
     {
-      id: 'cards',
+      id: 'overview',
       label: 'نظرة عامة',
       icon: LayoutDashboard,
       badge: null,
     },
     {
-      id: 'attendance',
-      label: 'تسجيل الحضور',
-      icon: Flame,
-      badge: currentOccupancy > 0 ? `${currentOccupancy}` : null,
+      id: 'operations',
+      label: 'الاستقبال والعمليات',
+      icon: Activity,
+      badge: currentOccupancy > 0 ? `${currentOccupancy}` : pendingCount > 0 ? `${pendingCount}` : null,
       badgeColor: 'bg-amber-400 text-black',
     },
     {
-      id: 'lockers',
-      label: 'إدارة اللوكرات',
-      icon: KeyRound,
-      badge: null,
-    },
-    {
-      id: 'packages',
-      label: 'باقات واشتراكات',
+      id: 'subscriptions-hub',
+      label: 'الباقات والاشتراكات',
       icon: Crown,
       badge: null,
     },
-    {
-      id: 'trainers',
-      label: 'كتيبة المدربين',
-      icon: Dumbbell,
-      badge: null,
-    },
-    ...(canAccessKpis ? [
-      {
-        id: 'kpis',
-        label: 'مؤشرات الأداء (KPIs)',
-        icon: Target,
-        badge: 'إدارة',
-        badgeColor: 'bg-amber-500/20 text-amber-300 border border-amber-500/30',
-      }
-    ] : []),
-    ...(canAccessEmployees ? [
-      {
-        id: 'employees',
-        label: 'فريق العمل (الموظفين)',
-        icon: Briefcase,
-        badge: 'HR',
-        badgeColor: 'bg-amber-400 text-black',
-      }
-    ] : []),
-    {
-      id: 'customers',
-      label: 'إدارة الوحوش',
-      icon: Users,
-      badge: pendingCount > 0 ? `${pendingCount}` : null,
-      badgeColor: 'bg-amber-400 text-black shadow-[0_0_8px_rgba(245,158,11,0.6)] animate-pulse',
-    },
+    ...(canAccessTeamHub
+      ? [
+          {
+            id: 'team-hub',
+            label: 'فريق العمل والأداء',
+            icon: Briefcase,
+            badge: null,
+          },
+        ]
+      : []),
     // Guaranteed to always be the last navigation item
     {
       id: 'home',
@@ -754,8 +840,8 @@ export const AttendanceDashboard = ({ initialSection }) => {
             {/* Left: Home Button + Packages-only New Subscription Button + Live Clock */}
             {/* Left: Packages-only New Subscription Button + Live Clock */}
             <div className="flex items-center gap-2 sm:gap-2.5">
-              {/* Show '+ تسجيل اشتراك جديد' only and exclusively inside Packages/Subscriptions tab */}
-              {mainTab === 'packages' && (
+              {/* Show '+ تسجيل اشتراك جديد' only inside Subscriptions Hub and if user has create permission */}
+              {mainTab === 'subscriptions-hub' && canCreateSubscription && (
                 <button
                   type="button"
                   onClick={() => handleOpenNewSubscription()}
@@ -785,10 +871,33 @@ export const AttendanceDashboard = ({ initialSection }) => {
           >
             <AnimatePresence mode="wait">
 
+            {isSubscriptionModalOpen ? (
+              <motion.div
+                key="create-subscription-view"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -12 }}
+                transition={{ duration: 0.2 }}
+              >
+                <CreateSubscriptionView
+                  initialCustomer={subscriptionModalCustomer}
+                  initialPackage={subscriptionModalPackage}
+                  onClose={() => {
+                    setIsSubscriptionModalOpen(false);
+                    setSubscriptionModalCustomer(null);
+                    setSubscriptionModalPackage(null);
+                  }}
+                  onSuccess={() => {
+                    setRefreshTrigger((p) => p + 1);
+                  }}
+                />
+              </motion.div>
+            ) : (
+              <>
             {/* ======================================================== */}
-            {/* VIEW 1: CARDS & OVERVIEW (كروت النظرة العامة - الأولى)    */}
+            {/* VIEW 1: OVERVIEW (نظرة عامة)                              */}
             {/* ======================================================== */}
-            {mainTab === 'cards' && (
+            {mainTab === 'overview' && (
               <motion.div
                 key="cards-view"
                 initial={{ opacity: 0, y: 12 }}
@@ -932,26 +1041,30 @@ export const AttendanceDashboard = ({ initialSection }) => {
                       </p>
                     </div>
 
-                    {/* Quick Action Buttons */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4 border-t border-zinc-800">
-                      <button
-                        type="button"
-                        onClick={() => setMainTab('attendance')}
-                        className="py-3.5 px-4 rounded-2xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black text-xs sm:text-sm font-black shadow-gold-glow flex items-center justify-center gap-2 transition-all hover:scale-105 active:scale-95"
-                      >
-                        <Zap className="w-4 h-4 fill-black" />
-                        <span>تسجيل دخول واستلام لوكر</span>
-                      </button>
+                    {/* Quick Action Buttons (hidden for read-only roles like OperationManager) */}
+                    {canPerformAttendanceActions && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4 border-t border-zinc-800">
+                        <button
+                          type="button"
+                          onClick={() => navigateToModule('operations', 'attendance')}
+                          className="py-3.5 px-4 rounded-2xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black text-xs sm:text-sm font-black shadow-gold-glow flex items-center justify-center gap-2 transition-all hover:scale-105 active:scale-95 cursor-pointer"
+                        >
+                          <Zap className="w-4 h-4 fill-black" />
+                          <span>{canAccessLockers ? 'تسجيل دخول واستلام لوكر' : 'تسجيل دخول وحضور'}</span>
+                        </button>
 
-                      <button
-                        type="button"
-                        onClick={() => setMainTab('lockers')}
-                        className="py-3.5 px-4 rounded-2xl bg-zinc-900 hover:bg-zinc-800 text-amber-400 border border-amber-500/30 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all hover:scale-105 active:scale-95"
-                      >
-                        <KeyRound className="w-4 h-4" />
-                        <span>عرض خريطة اللوكرات</span>
-                      </button>
-                    </div>
+                        {canAccessLockers && (
+                          <button
+                            type="button"
+                            onClick={() => navigateToModule('operations', 'lockers')}
+                            className="py-3.5 px-4 rounded-2xl bg-zinc-900 hover:bg-zinc-800 text-amber-400 border border-amber-500/30 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all hover:scale-105 active:scale-95 cursor-pointer"
+                          >
+                            <KeyRound className="w-4 h-4" />
+                            <span>عرض خريطة اللوكرات</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -960,24 +1073,53 @@ export const AttendanceDashboard = ({ initialSection }) => {
                   <RecentActivityFeed
                     activities={activities}
                     onClearActivities={handleClearActivities}
-                    onSelectMember={handleSelectMemberForCheckout}
+                    onSelectMember={canPerformAttendanceActions ? handleSelectMemberForCheckout : null}
                   />
                 </section>
               </motion.div>
             )}
 
             {/* ======================================================== */}
-            {/* VIEW 2: ATTENDANCE (تسجيل الحضور والانصراف - الثانية)       */}
+            {/* VIEW 2: OPERATIONS HUB (الاستقبال والعمليات)             */}
             {/* ======================================================== */}
-            {mainTab === 'attendance' && (
+            {mainTab === 'operations' && (
               <motion.div
-                key="attendance-view"
+                key="operations-hub-view"
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -12 }}
                 transition={{ duration: 0.2 }}
                 className="space-y-6"
               >
+                {/* Segmented Pill Sub-Tabs */}
+                <div className="inline-flex items-center gap-2 p-1.5 bg-[#121215] border border-zinc-800/90 rounded-2xl mb-6 overflow-x-auto max-w-full shadow-lg">
+                  {[
+                    { id: 'attendance', label: 'تسجيل الحضور والانصراف', icon: Flame },
+                    ...(canAccessLockers ? [{ id: 'lockers', label: 'إدارة اللوكرات', icon: KeyRound }] : []),
+                    { id: 'customers', label: 'إدارة الوحوش', icon: Users },
+                  ].map((sub) => {
+                    const Icon = sub.icon;
+                    const isActive = operationsSubTab === sub.id;
+                    return (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        onClick={() => setOperationsSubTab(sub.id)}
+                        className={`flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 whitespace-nowrap cursor-pointer ${
+                          isActive
+                            ? 'bg-amber-500 text-zinc-950 font-bold shadow-md shadow-amber-500/20'
+                            : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4" />
+                        <span>{sub.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {operationsSubTab === 'attendance' && (
+                  <div className="space-y-6">
                 {/* Metric Quick Stats Bar */}
                 <section aria-label="إحصائيات الجيم" className="grid grid-cols-3 gap-2 sm:gap-5">
                   <div
@@ -1036,40 +1178,50 @@ export const AttendanceDashboard = ({ initialSection }) => {
                 </section>
 
                 {/* Section Title & View Switcher */}
-                <div className="flex items-center justify-between pb-1 sm:pb-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-1 sm:pb-2">
                   <div className="flex items-center gap-2">
                     <Flame className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400 fill-amber-400/20" />
                     <h2 className="text-sm sm:text-lg font-black text-white tracking-tight">
-                      تسجيل الحضور والانصراف وتسليم اللوكرات
+                      {canPerformAttendanceActions
+                        ? 'تسجيل الحضور والانصراف وتسليم اللوكرات'
+                        : 'متابعة الحضور والانصراف المباشرة'}
                     </h2>
                   </div>
 
-                  {/* Toggle between Side-by-Side and Tabbed on desktop */}
-                  <div className="hidden md:flex items-center gap-1 p-1 bg-zinc-900/90 rounded-xl border border-zinc-800">
-                    <button
-                      onClick={() => setViewMode('split')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${viewMode === 'split'
-                          ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-black shadow-gold-glow'
-                          : 'text-zinc-400 hover:text-white'
-                        }`}
-                    >
-                      <Columns className="w-3.5 h-3.5" />
-                      متجاور
-                    </button>
-                    <button
-                      onClick={() => setViewMode('tabs')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${viewMode === 'tabs'
-                          ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-black shadow-gold-glow'
-                          : 'text-zinc-400 hover:text-white'
-                        }`}
-                    >
-                      <Maximize2 className="w-3.5 h-3.5" />
-                      تبويبات
-                    </button>
-                  </div>
+                  {!canPerformAttendanceActions ? (
+                    <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-zinc-900/90 border border-amber-500/25 text-amber-300/90 text-xs font-semibold">
+                      <ShieldCheck className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span>وضع متابعة التشغيل — تسجيل الدخول والخروج متاح لموظفي الاستقبال</span>
+                    </span>
+                  ) : (
+                    /* Toggle between Side-by-Side and Tabbed on desktop */
+                    <div className="hidden md:flex items-center gap-1 p-1 bg-zinc-900/90 rounded-xl border border-zinc-800">
+                      <button
+                        onClick={() => setViewMode('split')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${viewMode === 'split'
+                            ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-black shadow-gold-glow'
+                            : 'text-zinc-400 hover:text-white'
+                          }`}
+                      >
+                        <Columns className="w-3.5 h-3.5" />
+                        متجاور
+                      </button>
+                      <button
+                        onClick={() => setViewMode('tabs')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${viewMode === 'tabs'
+                            ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-black shadow-gold-glow'
+                            : 'text-zinc-400 hover:text-white'
+                          }`}
+                      >
+                        <Maximize2 className="w-3.5 h-3.5" />
+                        تبويبات
+                      </button>
+                    </div>
+                  )}
                 </div>
 
-                {/* Forms Section */}
+                {/* Forms Section (only for roles with attendanceActions capability) */}
+                {canPerformAttendanceActions && (
                 <div className="space-y-4">
                   {/* Mobile Tab Switch */}
                   <div className="md:hidden space-y-3">
@@ -1097,7 +1249,7 @@ export const AttendanceDashboard = ({ initialSection }) => {
                     <AnimatePresence mode="wait">
                       {activeTab === 'check-in' ? (
                         <motion.div key="m-checkin" initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 10 }} transition={{ duration: 0.15 }}>
-                          <CheckInForm onCheckInSuccess={handleCheckInSuccess} />
+                          <CheckInForm onCheckInSuccess={handleCheckInSuccess} activeAttendances={activeMembers} onCheckOutSuccess={handleCheckOutSuccess} />
                         </motion.div>
                       ) : (
                         <motion.div key="m-checkout" initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10 }} transition={{ duration: 0.15 }}>
@@ -1135,7 +1287,7 @@ export const AttendanceDashboard = ({ initialSection }) => {
                         <AnimatePresence mode="wait">
                           {activeTab === 'check-in' ? (
                             <motion.div key="check-in-tab" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.2 }}>
-                              <CheckInForm onCheckInSuccess={handleCheckInSuccess} />
+                              <CheckInForm onCheckInSuccess={handleCheckInSuccess} activeAttendances={activeMembers} onCheckOutSuccess={handleCheckOutSuccess} />
                             </motion.div>
                           ) : (
                             <motion.div key="check-out-tab" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.2 }}>
@@ -1146,7 +1298,7 @@ export const AttendanceDashboard = ({ initialSection }) => {
                       </div>
                     ) : (
                       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-                        <CheckInForm onCheckInSuccess={handleCheckInSuccess} />
+                        <CheckInForm onCheckInSuccess={handleCheckInSuccess} activeAttendances={activeMembers} onCheckOutSuccess={handleCheckOutSuccess} />
                         <div id="checkout-panel">
                           <CheckOutForm onCheckOutSuccess={handleCheckOutSuccess} recentActiveMembers={activeMembers} />
                         </div>
@@ -1154,110 +1306,123 @@ export const AttendanceDashboard = ({ initialSection }) => {
                     )}
                   </div>
                 </div>
+                )}
 
                 {/* Real-Time Attendance Stream Log */}
                 <section aria-label="سجل حركات الحضور">
                   <RecentActivityFeed
                     activities={activities}
                     onClearActivities={handleClearActivities}
-                    onSelectMember={handleSelectMemberForCheckout}
+                    onSelectMember={canPerformAttendanceActions ? handleSelectMemberForCheckout : null}
                   />
                 </section>
+                  </div>
+                )}
+
+                {operationsSubTab === 'lockers' && canAccessLockers && (
+                  <LockersDashboard isEmbedded={true} />
+                )}
+
+                {operationsSubTab === 'customers' && (
+                  <CustomersList onOpenNewSubscription={canCreateSubscription ? handleOpenNewSubscription : null} />
+                )}
               </motion.div>
             )}
 
             {/* ======================================================== */}
-            {/* VIEW 3: LOCKERS MANAGEMENT (إدارة اللوكرات)               */}
+            {/* VIEW 3: SUBSCRIPTIONS HUB (الباقات والاشتراكات)           */}
             {/* ======================================================== */}
-            {mainTab === 'lockers' && (
+            {mainTab === 'subscriptions-hub' && (
               <motion.div
-                key="lockers-view"
+                key="subscriptions-hub-view"
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -12 }}
                 transition={{ duration: 0.2 }}
+                className="space-y-6"
               >
-                <LockersDashboard isEmbedded={true} />
+                {/* Segmented Pill Sub-Tabs */}
+                <div className="inline-flex items-center gap-2 p-1.5 bg-[#121215] border border-zinc-800/90 rounded-2xl mb-6 overflow-x-auto max-w-full shadow-lg">
+                  {allowedSubscriptionsTabs.map((sub) => {
+                    const Icon = sub.icon;
+                    const isActive = subscriptionsSubTab === sub.id;
+                    return (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        onClick={() => setSubscriptionsSubTab(sub.id)}
+                        className={`flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 whitespace-nowrap cursor-pointer ${
+                          isActive
+                            ? 'bg-amber-500 text-zinc-950 font-bold shadow-md shadow-amber-500/20'
+                            : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4" />
+                        <span>{sub.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {allowedSubscriptionsTabs.length > 0 ? (
+                  <PackagesDashboard
+                    key={subscriptionsSubTab}
+                    isEmbedded={true}
+                    initialTab={subscriptionsSubTab}
+                    onOpenNewSubscription={canCreateSubscription ? handleOpenNewSubscription : null}
+                  />
+                ) : (
+                  <div className="p-8 rounded-2xl bg-[#121215] border border-zinc-800 text-center text-zinc-400 text-sm">
+                    لا توجد صلاحيات لعرض أقسام الباقات والاشتراكات.
+                  </div>
+                )}
               </motion.div>
             )}
 
             {/* ======================================================== */}
-            {/* VIEW 4: PACKAGES & PLANS (باقات واشتراكات كتيبة الذئاب)    */}
+            {/* VIEW 4: TEAM HUB (فريق العمل والأداء)                     */}
             {/* ======================================================== */}
-            {mainTab === 'packages' && (
+            {mainTab === 'team-hub' && (
               <motion.div
-                key="packages-view"
+                key="team-hub-view"
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -12 }}
                 transition={{ duration: 0.2 }}
+                className="space-y-6"
               >
-                <PackagesDashboard
-                  isEmbedded={true}
-                  onOpenNewSubscription={handleOpenNewSubscription}
-                />
-              </motion.div>
-            )}
+                {/* Segmented Pill Sub-Tabs */}
+                <div className="inline-flex items-center gap-2 p-1.5 bg-[#121215] border border-zinc-800/90 rounded-2xl mb-6 overflow-x-auto max-w-full shadow-lg">
+                  {allowedTeamTabs.map((sub) => {
+                    const Icon = sub.icon;
+                    const isActive = teamSubTab === sub.id;
+                    return (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        onClick={() => setTeamSubTab(sub.id)}
+                        className={`flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 whitespace-nowrap cursor-pointer ${
+                          isActive
+                            ? 'bg-amber-500 text-zinc-950 font-bold shadow-md shadow-amber-500/20'
+                            : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4" />
+                        <span>{sub.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
 
-            {/* ======================================================== */}
-            {/* VIEW 5: CUSTOMERS / MONSTERS (إدارة الوحوش)               */}
-            {/* ======================================================== */}
-            {mainTab === 'customers' && (
-              <motion.div
-                key="customers-view"
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -12 }}
-                transition={{ duration: 0.2 }}
-              >
-                <CustomersList
-                  onOpenNewSubscription={handleOpenNewSubscription}
-                />
-              </motion.div>
-            )}
-
-            {/* ======================================================== */}
-            {/* VIEW 6: TRAINERS SHOWCASE & MANAGEMENT (كتيبة المدربين) */}
-            {/* ======================================================== */}
-            {mainTab === 'trainers' && (
-              <motion.div
-                key="trainers-view"
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -12 }}
-                transition={{ duration: 0.2 }}
-              >
-                <TrainersAdminManagement />
-              </motion.div>
-            )}
-
-            {/* ======================================================== */}
-            {/* VIEW 7: KPIS MODULE (مؤشرات الأداء وتقييم المدربين)         */}
-            {/* ======================================================== */}
-            {mainTab === 'kpis' && canAccessKpis && (
-              <motion.div
-                key="kpis-view"
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -12 }}
-                transition={{ duration: 0.2 }}
-              >
-                <KpisManagement isEmbedded={true} />
-              </motion.div>
-            )}
-
-            {/* ======================================================== */}
-            {/* VIEW 8: EMPLOYEES MODULE (إدارة فريق العمل والموظفين)      */}
-            {/* ======================================================== */}
-            {mainTab === 'employees' && canAccessEmployees && (
-              <motion.div
-                key="employees-view"
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -12 }}
-                transition={{ duration: 0.2 }}
-              >
-                <StaffDirectoryPage isEmbedded={true} />
+                {allowedTeamTabs.length === 0 ? (
+                  <div className="p-8 rounded-2xl bg-[#121215] border border-zinc-800 text-center text-zinc-400 text-sm">
+                    لا توجد صلاحيات لعرض أقسام فريق العمل والأداء.
+                  </div>
+                ) : teamSubTab === 'kpis' && canAccessKpis ? (
+                  <KpisManagement isEmbedded={true} />
+                ) : (
+                  <StaffDirectoryPage isEmbedded={true} initialTab={teamSubTab} />
+                )}
               </motion.div>
             )}
 
@@ -1273,8 +1438,8 @@ export const AttendanceDashboard = ({ initialSection }) => {
                 transition={{ duration: 0.2 }}
               >
                 <CurrentlyInGymPage
-                  onBack={() => setMainTab('cards')}
-                  onCheckInNew={() => setMainTab('attendance')}
+                  onBack={() => setMainTab('overview')}
+                  onCheckInNew={() => navigateToModule('operations', 'attendance')}
                   onCheckOutSuccess={handleCheckOutSuccess}
                 />
               </motion.div>
@@ -1292,8 +1457,8 @@ export const AttendanceDashboard = ({ initialSection }) => {
                 transition={{ duration: 0.2 }}
               >
                 <TodayAttendancesPage
-                  onBack={() => setMainTab('cards')}
-                  onCheckInNew={() => setMainTab('attendance')}
+                  onBack={() => setMainTab('overview')}
+                  onCheckInNew={() => navigateToModule('operations', 'attendance')}
                   onCheckOutSuccess={handleCheckOutSuccess}
                 />
               </motion.div>
@@ -1311,8 +1476,8 @@ export const AttendanceDashboard = ({ initialSection }) => {
                 transition={{ duration: 0.2 }}
               >
                 <OccupiedLockersPage
-                  onBack={() => setMainTab('cards')}
-                  onNavigateLockers={() => setMainTab('lockers')}
+                  onBack={() => setMainTab('overview')}
+                  onNavigateLockers={() => navigateToModule('operations', 'lockers')}
                   onCheckOutSuccess={handleCheckOutSuccess}
                 />
               </motion.div>
@@ -1330,10 +1495,12 @@ export const AttendanceDashboard = ({ initialSection }) => {
                 transition={{ duration: 0.2 }}
               >
                 <PendingSubscriptionsPage
-                  onBack={() => setMainTab('cards')}
+                  onBack={() => setMainTab('overview')}
                   onPendingCountChange={(cnt) => setPendingCount(cnt)}
                 />
               </motion.div>
+            )}
+              </>
             )}
 
           </AnimatePresence>
@@ -1384,24 +1551,6 @@ export const AttendanceDashboard = ({ initialSection }) => {
         )}
       </Suspense>
 
-      {/* New Member Subscription Modal for Reception & Admin */}
-      <Suspense fallback={null}>
-        {isSubscriptionModalOpen && (
-          <CreateSubscriptionModal
-            isOpen={isSubscriptionModalOpen}
-            onClose={() => {
-              setIsSubscriptionModalOpen(false);
-              setSubscriptionModalCustomer(null);
-              setSubscriptionModalPackage(null);
-            }}
-            preselectedCustomer={subscriptionModalCustomer}
-            preselectedPackage={subscriptionModalPackage}
-            onSuccess={() => {
-              setRefreshTrigger((p) => p + 1);
-            }}
-          />
-        )}
-      </Suspense>
     </div>
   );
 };

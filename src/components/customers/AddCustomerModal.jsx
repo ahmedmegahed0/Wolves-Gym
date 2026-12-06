@@ -55,7 +55,7 @@ const INITIAL_FORM_DATA = {
   notes: ''
 };
 
-export const AddCustomerModal = ({ isOpen, onClose, onCustomerAdded }) => {
+export const AddCustomerModal = ({ isOpen = true, isFullPage = false, onClose, onCustomerAdded }) => {
   const { success: toastSuccess, error: toastError } = useToast();
 
   const [activeTab, setActiveTab] = useState('account'); // 'account' | 'physical'
@@ -450,64 +450,83 @@ export const AddCustomerModal = ({ isOpen, onClose, onCustomerAdded }) => {
 
   if (!isOpen) return null;
 
-  return (
-    <AnimatePresence>
-      <div 
-        dir="rtl" 
-        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md font-cairo"
-      >
-        <motion.div
-          initial={{ opacity: 0, scale: 0.94, y: 16 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.94, y: 16 }}
-          transition={{ duration: 0.22, ease: 'easeOut' }}
-          className="wolf-glass bg-[#0c0c0e]/98 border border-white/10 rounded-3xl max-w-2xl lg:max-w-3xl w-full shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] relative overflow-hidden flex flex-col max-h-[92vh]"
-        >
-          {/* Top Subtle Luxury Gold Accent */}
-          <div className="absolute top-0 right-0 left-0 h-1 bg-gradient-to-r from-amber-600/70 via-yellow-500/80 to-amber-600/70" />
-
-          {/* Modal Header */}
-          <div className="flex items-center justify-between px-5 sm:px-7 py-4 border-b border-white/10 bg-[#141417]/70 shrink-0">
-            <div className="flex items-center gap-3.5">
-              <div className="p-2.5 sm:p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-amber-400 shadow-[0_0_15px_rgba(245,158,11,0.15)]">
-                <UserPlus className="w-5 h-5 sm:w-6 sm:h-6" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-base sm:text-lg font-black text-white tracking-tight">
-                    إضافة مشترك جديد مباشرة
-                  </h3>
-                  <span className="text-[10px] font-mono bg-amber-500/15 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-md font-bold">
-                    RECEPTION
-                  </span>
-                </div>
-                <p className="text-xs text-zinc-400 mt-0.5">
-                  تسجيل لاعب جديد في صالة WOLVES وتفعيل حسابه فوراً
-                </p>
-              </div>
-            </div>
-
+  const contentBox = (
+    <div dir="rtl" className={isFullPage ? 'space-y-6 font-cairo' : 'wolf-glass bg-[#0c0c0e]/98 border border-white/10 rounded-3xl max-w-2xl lg:max-w-3xl w-full shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] relative overflow-hidden flex flex-col max-h-[92vh]'}>
+      {isFullPage && (
+        <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
             <button
               type="button"
               onClick={onClose}
               disabled={submitting}
-              className="p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-white/5 border border-transparent hover:border-white/10 transition-colors cursor-pointer disabled:opacity-50"
-              title="إغلاق النافذة"
+              className="px-4 py-2 rounded-xl bg-[#16161a] hover:bg-zinc-800 text-zinc-200 border border-zinc-800 text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer"
             >
-              <X className="w-5 h-5" />
+              <ArrowRight className="w-4 h-4 text-amber-400" />
+              <span>رجوع لقائمة الوحوش</span>
             </button>
+            <div className="h-6 w-px bg-zinc-800 hidden sm:block" />
+            <div>
+              <div className="flex items-center gap-2 text-xs text-zinc-400">
+                <span>إدارة الوحوش</span>
+                <span>/</span>
+                <span className="text-amber-400 font-bold">إضافة مشترك جديد</span>
+              </div>
+              <h3 className="text-base font-black text-white mt-0.5">إضافة مشترك جديد مباشرة</h3>
+            </div>
           </div>
+        </div>
+      )}
 
-          {/* Stepper / Tabs Header */}
-          <div className="px-5 sm:px-7 pt-4 pb-3 bg-[#101013] border-b border-white/5 shrink-0">
-            <div className="grid grid-cols-2 gap-2 sm:gap-3">
-              {/* Tab 1 Pill */}
+      <div className={isFullPage ? 'rounded-2xl bg-[#121215] border border-zinc-800 overflow-hidden flex flex-col' : 'contents'}>
+        {!isFullPage && (
+          <>
+            {/* Top Subtle Luxury Gold Accent */}
+            <div className="absolute top-0 right-0 left-0 h-1 bg-gradient-to-r from-amber-600/70 via-yellow-500/80 to-amber-600/70" />
+
+            {/* Modal Header */}
+            <div className="flex items-center justify-between px-5 sm:px-7 py-4 border-b border-white/10 bg-[#141417]/70 shrink-0">
+              <div className="flex items-center gap-3.5">
+                <div className="p-2.5 sm:p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-amber-400 shadow-[0_0_15px_rgba(245,158,11,0.15)]">
+                  <UserPlus className="w-5 h-5 sm:w-6 sm:h-6" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-base sm:text-lg font-black text-white tracking-tight">
+                      إضافة مشترك جديد مباشرة
+                    </h3>
+                    <span className="text-[10px] font-mono bg-amber-500/15 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-md font-bold">
+                      RECEPTION
+                    </span>
+                  </div>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    تسجيل لاعب جديد في صالة WOLVES وتفعيل حسابه فوراً
+                  </p>
+                </div>
+              </div>
+
               <button
                 type="button"
-                onClick={() => setActiveTab('account')}
-                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-2xl text-xs sm:text-sm font-bold transition-all cursor-pointer border ${
-                  activeTab === 'account'
-                    ? 'bg-amber-500/15 text-amber-300 border-amber-500/40 shadow-[0_0_20px_rgba(245,158,11,0.12)]'
+                onClick={onClose}
+                disabled={submitting}
+                className="p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-white/5 border border-transparent hover:border-white/10 transition-colors cursor-pointer disabled:opacity-50"
+                title="إغلاق النافذة"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+          </>
+        )}
+
+        {/* Stepper / Tabs Header */}
+        <div className="px-5 sm:px-7 pt-4 pb-3 bg-[#101013] border-b border-white/5 shrink-0">
+          <div className="grid grid-cols-2 gap-2 sm:gap-3">
+            {/* Tab 1 Pill */}
+            <button
+              type="button"
+              onClick={() => setActiveTab('account')}
+              className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-2xl text-xs sm:text-sm font-bold transition-all cursor-pointer border ${
+                activeTab === 'account'
+                  ? 'bg-amber-500/15 text-amber-300 border-amber-500/40 shadow-[0_0_20px_rgba(245,158,11,0.12)]'
                     : 'bg-[#141417] text-zinc-400 border-white/5 hover:text-zinc-200 hover:border-white/10'
                 }`}
               >
@@ -1121,6 +1140,28 @@ export const AddCustomerModal = ({ isOpen, onClose, onCustomerAdded }) => {
               )}
             </div>
           </div>
+      </div>
+    </div>
+  );
+
+  if (isFullPage) {
+    return contentBox;
+  }
+
+  return (
+    <AnimatePresence>
+      <div 
+        dir="rtl" 
+        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md font-cairo"
+      >
+        <motion.div
+          initial={{ opacity: 0, scale: 0.94, y: 16 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.94, y: 16 }}
+          transition={{ duration: 0.22, ease: 'easeOut' }}
+          className="w-full max-w-2xl lg:max-w-3xl"
+        >
+          {contentBox}
         </motion.div>
       </div>
     </AnimatePresence>

@@ -106,6 +106,7 @@ export const LockersDashboard = ({ isEmbedded = false, onNavigateBack }) => {
       const data = await lockerService.getLockers();
       setLockers(data);
     } catch (err) {
+      if (err.isForbidden || err.response?.status === 403) return;
       console.error('Error fetching lockers:', err);
       const msg = err.friendlyMessage || 'تعذر تحميل بيانات اللوكرات من السيرفر. يرجى المحاولة لاحقاً.';
       setError(msg);

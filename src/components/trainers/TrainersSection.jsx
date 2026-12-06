@@ -28,17 +28,6 @@ import useDebounce from '../../hooks/useDebounce';
 import wolfLogo from '../../assets/logo.png';
 
 /**
- * Filter categories for coach specialties
- */
-const SPECIALTY_FILTERS = [
-  { id: 'all', label: 'كل الكباتن' },
-  { id: 'bodybuilding', label: 'كمال أجسام وتضخيم' },
-  { id: 'powerlifting', label: 'قوة بدنية (Powerlifting)' },
-  { id: 'fitness', label: 'فتنس وتخسيس' },
-  { id: 'crossfit', label: 'كروس فيت ولياقة' },
-];
-
-/**
  * TrainersSection Component
  * Reusable Trainers Showcase Module for Landing Page and Dashboards
  * Integrates with GET /api/Trainers (Public cards) and GET /api/Trainers/management (Admin table)
@@ -71,7 +60,6 @@ export const TrainersSection = ({
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 400);
-  const [activeSpecialty, setActiveSpecialty] = useState('all');
 
   // Pagination states
   const [pageNumber, setPageNumber] = useState(1);
@@ -117,24 +105,6 @@ export const TrainersSection = ({
       };
     }
   }, [fetchTrainers, activeView]);
-
-  // Client-side specialty filter on top of search results
-  const filteredTrainers = useMemo(() => {
-    if (activeSpecialty === 'all') return trainers;
-    if (activeSpecialty === 'bodybuilding') {
-      return trainers.filter((t) => (t.specialty || '').includes('كمال') || (t.specialty || '').includes('تضخيم'));
-    }
-    if (activeSpecialty === 'powerlifting') {
-      return trainers.filter((t) => (t.specialty || '').includes('قوة') || (t.specialty || '').includes('Power'));
-    }
-    if (activeSpecialty === 'fitness') {
-      return trainers.filter((t) => (t.specialty || '').includes('فتنس') || (t.specialty || '').includes('تخسيس'));
-    }
-    if (activeSpecialty === 'crossfit') {
-      return trainers.filter((t) => (t.specialty || '').includes('كروس') || (t.specialty || '').includes('لياقة'));
-    }
-    return trainers;
-  }, [trainers, activeSpecialty]);
 
   // Reset pagination when searching
   const handleSearchChange = (e) => {
@@ -194,9 +164,6 @@ export const TrainersSection = ({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-lg sm:text-xl font-black text-white">{title}</h2>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
-                  COACHES
-                </span>
               </div>
               <p className="text-xs text-zinc-400 mt-0.5">{subtitle}</p>
             </div>
@@ -286,27 +253,6 @@ export const TrainersSection = ({
                   </div>
                 </div>
               </div>
-
-              {/* Specialty Filter Chips */}
-              <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-                {SPECIALTY_FILTERS.map((f) => {
-                  const isActive = activeSpecialty === f.id;
-                  return (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => setActiveSpecialty(f.id)}
-                      className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
-                        isActive
-                          ? 'bg-gradient-to-r from-amber-500 to-yellow-500 text-black shadow-gold-glow'
-                          : 'bg-zinc-900/80 text-zinc-400 hover:text-white hover:bg-zinc-800 border border-zinc-800/80'
-                      }`}
-                    >
-                      {f.label}
-                    </button>
-                  );
-                })}
-              </div>
             </div>
 
             {/* Trainers Grid */}
@@ -332,7 +278,7 @@ export const TrainersSection = ({
                   </div>
                 ))}
               </div>
-            ) : filteredTrainers.length === 0 ? (
+            ) : trainers.length === 0 ? (
               <div className="bg-[#121217] border border-amber-500/20 rounded-3xl py-16 px-4 text-center space-y-4">
                 <div className="w-16 h-16 rounded-3xl bg-zinc-900/90 border border-amber-500/20 flex items-center justify-center text-amber-400 mx-auto shadow-gold-glow">
                   <Dumbbell className="w-8 h-8" />
@@ -357,7 +303,7 @@ export const TrainersSection = ({
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
-                {filteredTrainers.map((trainer) => (
+                {trainers.map((trainer) => (
                   <TrainerCard
                     key={trainer.id || trainer.trainerId}
                     trainer={trainer}

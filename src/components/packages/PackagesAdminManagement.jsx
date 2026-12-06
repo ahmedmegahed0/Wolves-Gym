@@ -118,6 +118,7 @@ export const PackagesAdminManagement = ({ onBackToPublicGrid, isEmbedded = false
       setTotalCount(res.totalCount || (res.data ? res.data.length : 0));
       setTotalPages(res.totalPages || Math.ceil((res.totalCount || 1) / pageSize) || 1);
     } catch (err) {
+      if (err.isForbidden || err.response?.status === 403) return;
       console.warn('Failed to fetch management packages:', err);
       toastError('خطأ في التحميل', 'تعذر تحميل باقات الإدارة. برجاء التحقق من الاتصال.');
     } finally {
@@ -195,6 +196,18 @@ export const PackagesAdminManagement = ({ onBackToPublicGrid, isEmbedded = false
     : 0;
 
   const hasActiveFilters = search || selectedType !== 'all' || selectedTrainerId !== 'all' || selectedStatus !== 'all';
+
+  if (isFormModalOpen) {
+    return (
+      <PackageFormModal
+        isFullPage={true}
+        isOpen={true}
+        onClose={() => setIsFormModalOpen(false)}
+        packageToEdit={packageToEdit}
+        onSuccess={fetchPackages}
+      />
+    );
+  }
 
   return (
     <div dir="rtl" className="w-full space-y-6 font-cairo">
@@ -719,14 +732,6 @@ export const PackagesAdminManagement = ({ onBackToPublicGrid, isEmbedded = false
           </div>
         </div>
       </div>
-
-      {/* Package Form Modal (Add / Edit with PATCH) */}
-      <PackageFormModal
-        isOpen={isFormModalOpen}
-        onClose={() => setIsFormModalOpen(false)}
-        packageToEdit={packageToEdit}
-        onSuccess={fetchPackages}
-      />
 
       {/* Package Quick Details Drawer / Modal */}
       <AnimatePresence>

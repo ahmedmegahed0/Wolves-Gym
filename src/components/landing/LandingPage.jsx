@@ -228,7 +228,7 @@ const Navbar = () => {
                       >
                         <div className="flex items-center gap-2">
                           <Crown className="w-4 h-4 text-amber-400 group-hover:text-black transition-colors" />
-                          <span>الدخول للوحة التحكم</span>
+                          <span>{roleMeta.role === 'Customer' ? 'ملفي واشتراكي' : 'الدخول للوحة التحكم'}</span>
                         </div>
                         <ArrowLeft className="w-3.5 h-3.5 opacity-60 group-hover:opacity-100 group-hover:-translate-x-1 transition-all" />
                       </button>
@@ -351,7 +351,7 @@ const Navbar = () => {
                       className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-600 text-black text-xs font-black shadow-gold-glow flex items-center justify-center gap-2 cursor-pointer"
                     >
                       <Crown className="w-4 h-4" />
-                      <span>الدخول للوحة التحكم</span>
+                      <span>{roleMeta.role === 'Customer' ? 'ملفي واشتراكي' : 'الدخول للوحة التحكم'}</span>
                     </button>
 
                     <button

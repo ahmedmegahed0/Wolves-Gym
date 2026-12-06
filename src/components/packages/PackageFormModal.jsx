@@ -15,7 +15,8 @@ import {
   Users,
   UserCheck,
   Shield,
-  Layers
+  Layers,
+  ArrowRight
 } from 'lucide-react';
 import { packageService, trainerService, PACKAGE_TYPES, getPackageTypeMeta } from '../../services/apiClient';
 import { useToast } from '../../context/ToastContext';
@@ -31,7 +32,8 @@ import { useToast } from '../../context/ToastContext';
  * - 2: SharedPrivate (خاصة مشتركة بين كباتن الجيم) -> TrainerId: null
  */
 export const PackageFormModal = ({
-  isOpen,
+  isOpen = true,
+  isFullPage = false,
   onClose,
   packageToEdit = null,
   onSuccess,
@@ -198,43 +200,68 @@ export const PackageFormModal = ({
 
   if (!isOpen) return null;
 
-  return (
-    <AnimatePresence>
-      <div
-        dir="rtl"
-        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto"
-      >
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 15 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 15 }}
-          className="relative w-full max-w-md sm:max-w-xl mx-4 max-h-[92vh] overflow-y-auto gold-scrollbar bg-gradient-to-b from-[#121216] via-[#0d0d10] to-black rounded-3xl border border-amber-500/30 p-5 sm:p-7 shadow-[0_0_50px_rgba(245,158,11,0.2)] my-auto font-cairo"
-        >
-          {/* Header */}
-          <div className="flex items-center justify-between pb-4 mb-5 border-b border-amber-500/15">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-yellow-500 p-0.5 shadow-gold-glow flex items-center justify-center text-black">
-                <Crown className="w-5 h-5 fill-black" />
-              </div>
-              <div>
-                <h3 className="text-lg font-black text-white">
-                  {isEditing ? 'تعديل باقة التدريب' : 'إضافة باقة رياضية جديدة'}
-                </h3>
-                <p className="text-xs text-zinc-400">
-                  {isEditing ? `تحديث تفاصيل الباقة #${packageToEdit.id}` : 'حدد نوع وسعر ومدة ومميزات الباقة للمشتركين'}
-                </p>
-              </div>
-            </div>
-
+  const formBox = (
+    <div
+      dir="rtl"
+      className={isFullPage ? 'space-y-6 font-cairo' : 'relative w-full max-w-md sm:max-w-xl mx-4 max-h-[92vh] overflow-y-auto gold-scrollbar bg-gradient-to-b from-[#121216] via-[#0d0d10] to-black rounded-3xl border border-amber-500/30 p-5 sm:p-7 shadow-[0_0_50px_rgba(245,158,11,0.2)] my-auto font-cairo'}
+    >
+      {isFullPage && (
+        <div className="rounded-2xl bg-[#121215] border border-zinc-800 p-5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
             <button
               type="button"
               onClick={onClose}
               disabled={loading}
-              className="p-2 text-zinc-400 hover:text-white rounded-xl hover:bg-zinc-800/80 transition-colors cursor-pointer"
+              className="px-4 py-2 rounded-xl bg-[#16161a] hover:bg-zinc-800 text-zinc-200 border border-zinc-800 text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer"
             >
-              <X className="w-5 h-5" />
+              <ArrowRight className="w-4 h-4 text-amber-400" />
+              <span>رجوع لإدارة الباقات</span>
             </button>
+            <div className="h-6 w-px bg-zinc-800 hidden sm:block" />
+            <div>
+              <div className="flex items-center gap-2 text-xs text-zinc-400">
+                <span>إدارة الباقات</span>
+                <span>/</span>
+                <span className="text-amber-400 font-bold">
+                  {isEditing ? `تعديل الباقة #${packageToEdit.id}` : 'إضافة باقة جديدة'}
+                </span>
+              </div>
+              <h3 className="text-base font-black text-white mt-0.5">
+                {isEditing ? 'تعديل باقة التدريب' : 'إضافة باقة رياضية جديدة'}
+              </h3>
+            </div>
           </div>
+        </div>
+      )}
+
+      <div className={isFullPage ? 'rounded-2xl bg-[#121215] border border-zinc-800 p-6' : ''}>
+          {/* Header (modal mode) */}
+          {!isFullPage && (
+            <div className="flex items-center justify-between pb-4 mb-5 border-b border-amber-500/15">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-yellow-500 p-0.5 shadow-gold-glow flex items-center justify-center text-black">
+                  <Crown className="w-5 h-5 fill-black" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-black text-white">
+                    {isEditing ? 'تعديل باقة التدريب' : 'إضافة باقة رياضية جديدة'}
+                  </h3>
+                  <p className="text-xs text-zinc-400">
+                    {isEditing ? `تحديث تفاصيل الباقة #${packageToEdit.id}` : 'حدد نوع وسعر ومدة ومميزات الباقة للمشتركين'}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={loading}
+                className="p-2 text-zinc-400 hover:text-white rounded-xl hover:bg-zinc-800/80 transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+          )}
 
           {/* Form */}
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -557,6 +584,27 @@ export const PackageFormModal = ({
               </button>
             </div>
           </form>
+      </div>
+    </div>
+  );
+
+  if (isFullPage) {
+    return formBox;
+  }
+
+  return (
+    <AnimatePresence>
+      <div
+        dir="rtl"
+        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto"
+      >
+        <motion.div
+          initial={{ opacity: 0, scale: 0.95, y: 15 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.95, y: 15 }}
+          className="w-full max-w-md sm:max-w-xl"
+        >
+          {formBox}
         </motion.div>
       </div>
     </AnimatePresence>

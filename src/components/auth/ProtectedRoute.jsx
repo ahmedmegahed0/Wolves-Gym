@@ -1,7 +1,7 @@
 import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { getAccessToken, normalizeRole } from '../../services/apiClient';
+import { getAccessToken, normalizeRole, hasRole } from '../../services/apiClient';
 
 /**
  * ProtectedRoute Component
@@ -37,21 +37,35 @@ export const ProtectedRoute = ({ children, allowedRoles }) => {
   const currentRole = normalizeRole(user?.role);
 
   if (allowedRoles && allowedRoles.length > 0) {
-    const isAllowed = allowedRoles.some((r) => normalizeRole(r) === currentRole);
+    const isAllowed = allowedRoles.some(
+      (r) => hasRole(user, r) || normalizeRole(r) === currentRole
+    );
 
     if (!isAllowed) {
-      // 1. Receptionist attempted unauthorized route
-      if (currentRole === 'Receptionist') {
+      // 1. Staff / Management attempted unauthorized route
+      if (
+        hasRole(user, 'OperationManager') ||
+        hasRole(user, 'Receptionist') ||
+        hasRole(user, 'SuperAdmin') ||
+        hasRole(user, 'Admin') ||
+        hasRole(user, 'Manager') ||
+        ['Receptionist', 'OperationManager', 'SuperAdmin', 'Manager'].includes(currentRole)
+      ) {
         return <Navigate to="/dashboard/reception" replace />;
       }
 
-      // 2. Customer attempted unauthorized route (e.g. typing reception URL manually)
-      if (currentRole === 'Customer') {
-        return <Navigate to="/dashboard/customer" replace />;
+      // 2. Customer attempted unauthorized route
+      if (hasRole(user, 'Customer') || currentRole === 'Customer') {
+        return <Navigate to="/" replace />;
       }
 
-      // 3. SuperAdmin, Manager, Trainer attempted unauthorized route
-      return <Navigate to="/dashboard/under-construction" replace />;
+      // 3. Trainer attempted unauthorized route
+      if (hasRole(user, 'Trainer') || currentRole === 'Trainer') {
+        return <Navigate to="/dashboard/trainer" replace />;
+      }
+
+      // 4. Fallback
+      return <Navigate to="/dashboard/reception" replace />;
     }
   }
 
