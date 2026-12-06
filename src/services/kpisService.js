@@ -48,10 +48,10 @@ export const extractKpiErrorMessage = (err, defaultMessage = 'حدث خطأ أث
 /**
  * KPIs Service Module
  * Handles Endpoints:
- * - GET /api/Kpis
- * - POST /api/Kpis
- * - GET /api/Kpis/{id}
- * - PATCH /api/Kpis/{id}
+ * - GET /Kpis
+ * - POST /Kpis
+ * - GET /Kpis/{id}
+ * - PATCH /Kpis/{id}
  */
 export const kpisService = {
   /**
@@ -101,14 +101,33 @@ export const kpisService = {
     }
 
     const qs = query.toString();
-    const url = `/api/Kpis${qs ? `?${qs}` : ''}`;
+    const url = `/Kpis${qs ? `?${qs}` : ''}`;
     const response = await apiClient.get(url, { signal });
-    return response.data;
+    const res = response.data;
+    const rows = Array.isArray(res?.data)
+      ? res.data
+      : Array.isArray(res?.items)
+        ? res.items
+        : Array.isArray(res)
+          ? res
+          : [];
+
+    return {
+      ...(res && typeof res === 'object' && !Array.isArray(res) ? res : {}),
+      data: rows,
+      items: rows,
+      currentPage: Number(res?.currentPage ?? res?.pageNumber) || page,
+      totalPages: Number(res?.totalPages) || Math.ceil((res?.totalCount ?? rows.length) / size) || 1,
+      totalCount: typeof res?.totalCount === 'number' ? res.totalCount : rows.length,
+      pageSize: Number(res?.pageSize) || size,
+      hasPreviousPage: Boolean(res?.hasPreviousPage),
+      hasNextPage: Boolean(res?.hasNextPage),
+    };
   },
 
   /**
    * Get single KPI details by ID
-   * GET /api/Kpis/{id}
+   * GET /Kpis/{id}
    * @param {number|string} id
    * @param {{ signal?: AbortSignal }} options
    * @returns {Promise<{
@@ -122,15 +141,15 @@ export const kpisService = {
    */
   async getKpiById(id, { signal } = {}) {
     const cleanId = Number(id);
-    const response = await apiClient.get(`/api/Kpis/${cleanId}`, { signal });
+    const response = await apiClient.get(`/Kpis/${cleanId}`, { signal });
     return response.data;
   },
 
   /**
    * Create new KPI indicator
-   * POST /api/Kpis
+   * POST /Kpis
    * @param {{ name: string, description: string, isActive?: boolean }} payload
-   * @returns {Promise<any>}
+   * @returns {Promise<{ id: number }>}
    */
   async createKpi({ name, description, isActive = true }) {
     const body = {
@@ -138,16 +157,16 @@ export const kpisService = {
       description: String(description || '').trim(),
       isActive: Boolean(isActive),
     };
-    const response = await apiClient.post('/api/Kpis', body);
+    const response = await apiClient.post('/Kpis', body);
     return response.data;
   },
 
   /**
    * Update existing KPI indicator
-   * PATCH /api/Kpis/{id}
+   * PATCH /Kpis/{id}
    * @param {number|string} id
    * @param {{ name: string, description: string, isActive?: boolean }} payload
-   * @returns {Promise<any>}
+   * @returns {Promise<{ id: number, name: string, description: string, isActive: boolean, createdAt: string, updatedAt?: string }>}
    */
   async updateKpi(id, { name, description, isActive }) {
     const cleanId = Number(id);
@@ -156,7 +175,7 @@ export const kpisService = {
       description: String(description || '').trim(),
       isActive: Boolean(isActive),
     };
-    const response = await apiClient.patch(`/api/Kpis/${cleanId}`, body);
+    const response = await apiClient.patch(`/Kpis/${cleanId}`, body);
     return response.data;
   },
 

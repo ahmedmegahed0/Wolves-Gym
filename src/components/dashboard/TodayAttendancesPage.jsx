@@ -107,7 +107,8 @@ export const TodayAttendancesPage = ({
         pageSize: 100,
       });
 
-      const list = Array.isArray(res?.data) ? res.data : [];
+      const rawList = res?.data ?? res?.items;
+      const list = Array.isArray(rawList) ? rawList : [];
       setAttendances(list);
     } catch (err) {
       console.error('Failed to load today attendances:', err);

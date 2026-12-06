@@ -84,8 +84,9 @@ export const SubscriptionsManagementTable = ({
         PageSize: pageSize,
       });
 
-      setSubscriptions(res.items || []);
-      setTotalCount(res.totalCount || (res.items || []).length);
+      const rows = res?.data ?? res?.items ?? [];
+      setSubscriptions(rows);
+      setTotalCount(res?.totalCount ?? rows.length);
     } catch (err) {
       console.error('Failed to load subscriptions:', err);
       toastError(err.friendlyMessage || 'تعذر تحميل قائمة الاشتراكات.');

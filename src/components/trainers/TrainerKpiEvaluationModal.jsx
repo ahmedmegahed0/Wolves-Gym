@@ -92,6 +92,7 @@ export const TrainerKpiEvaluationModal = ({
             foundToday = true;
             match.scores.forEach((s) => {
               existingScoresMap[s.kpiId] = {
+                evaluationId: s.id,
                 score: Math.min(5, Math.max(1, Number(s.score) || 5)),
                 comment: s.comment || '',
               };
@@ -179,6 +180,7 @@ export const TrainerKpiEvaluationModal = ({
       const scoresPayload = kpis.map((kpi) => {
         const item = evaluations[kpi.id] || { score: 5, comment: '' };
         return {
+          id: item.evaluationId ?? undefined,
           kpiId: Number(kpi.id),
           score: Math.min(5, Math.max(1, Number(item.score) || 5)),
           comment: item.comment && String(item.comment).trim() ? String(item.comment).trim() : null,

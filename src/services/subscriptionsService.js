@@ -18,7 +18,8 @@ export const PAYMENT_METHODS = {
   0: { label: 'نقدي (كاش في الدرج)', icon: 'Cash' },
   1: { label: 'محفظة إلكترونية (Mobile Wallet)', icon: 'Phone' },
   2: { label: 'إنستا باي (InstaPay)', icon: 'Zap' },
-  3: { label: 'بطاقة ائتمان (Credit Card)', icon: 'CreditCard' }
+  3: { label: 'فوري / بطاقة (Fawry / Card)', icon: 'CreditCard' },
+  4: { label: 'أخرى (Other)', icon: 'CreditCard' }
 };
 
 /**
@@ -79,7 +80,7 @@ export const formatCurrency = (amount) => {
  */
 export const subscriptionsService = {
   /**
-   * GET /api/Subscriptions
+   * GET /Subscriptions
    * @param {{ Status?: number|string, Type?: number|string, PageNumber?: number, PageSize?: number, Search?: string, SortBy?: string }} params
    */
   async getSubscriptions(params = {}) {
@@ -107,10 +108,10 @@ export const subscriptionsService = {
     queryParams.PageSize = params.PageSize || params.pageSize || 10;
 
     try {
-      const response = await apiClient.get('/api/Subscriptions', { params: queryParams });
+      const response = await apiClient.get('/Subscriptions', { params: queryParams });
       const data = response.data;
 
-      // Extract array of items
+      // Extract array of rows from data (with items/subscriptions fallback)
       let items = [];
       let totalCount = 0;
 
@@ -118,7 +119,7 @@ export const subscriptionsService = {
         items = data;
         totalCount = data.length;
       } else if (data && typeof data === 'object') {
-        items = data.items || data.data || data.subscriptions || [];
+        items = data.data || data.items || data.subscriptions || [];
         totalCount = data.totalCount ?? data.total ?? data.count ?? items.length;
       }
 
@@ -132,14 +133,19 @@ export const subscriptionsService = {
       }
 
       return {
+        data: items,
         items,
         totalCount,
+        currentPage: Number(data?.currentPage ?? data?.pageNumber) || queryParams.PageNumber,
+        totalPages: Number(data?.totalPages) || Math.ceil(totalCount / queryParams.PageSize) || 1,
         pageNumber: queryParams.PageNumber,
-        pageSize: queryParams.PageSize,
+        pageSize: Number(data?.pageSize) || queryParams.PageSize,
+        hasPreviousPage: Boolean(data?.hasPreviousPage),
+        hasNextPage: Boolean(data?.hasNextPage),
         raw: data
       };
     } catch (err) {
-      console.warn('GET /api/Subscriptions returned error, checking local store:', err);
+      console.warn('GET /Subscriptions returned error, checking local store:', err);
       // Fallback to locally stored subscriptions if network/server is unavailable
       const stored = getStoredSubscriptions();
       let filtered = [...stored];
@@ -153,6 +159,7 @@ export const subscriptionsService = {
         );
       }
       return {
+        data: filtered,
         items: filtered,
         totalCount: filtered.length,
         pageNumber: queryParams.PageNumber,
@@ -163,15 +170,15 @@ export const subscriptionsService = {
   },
 
   /**
-   * GET /api/Subscriptions/{id}
+   * GET /Subscriptions/{id}
    * @param {string|number} id
    */
   async getSubscriptionById(id) {
     try {
-      const response = await apiClient.get(`/api/Subscriptions/${id}`);
+      const response = await apiClient.get(`/Subscriptions/${id}`);
       return response.data;
     } catch (err) {
-      console.warn(`GET /api/Subscriptions/${id} error, checking local store:`, err);
+      console.warn(`GET /Subscriptions/${id} error, checking local store:`, err);
       const stored = getStoredSubscriptions();
       const match = stored.find(s => String(s.id) === String(id));
       if (match) return match;
@@ -180,7 +187,7 @@ export const subscriptionsService = {
   },
 
   /**
-   * POST /api/Subscriptions
+   * POST /Subscriptions
    * @param {{ customerId: number, packageId: number, trainerId?: number|null, paymentMethod: number, notes?: string }} payload
    */
   async createSubscription(payload) {
@@ -192,7 +199,7 @@ export const subscriptionsService = {
       notes: payload.notes ? String(payload.notes).trim() : ''
     };
 
-    const response = await apiClient.post('/api/Subscriptions', formatted);
+    const response = await apiClient.post('/Subscriptions', formatted);
     
     // Save locally to history
     if (payload.customer || payload.packageItem) {
@@ -203,15 +210,17 @@ export const subscriptionsService = {
         customerPhone: payload.customer?.phoneNumber || '',
         customerCode: (payload.customer?.code && !/^ID-\d+$/i.test(String(payload.customer.code).trim())) ? payload.customer.code : '',
         packageId: formatted.packageId,
-        packageName: payload.packageItem?.name || `باقة #${formatted.packageId}`,
-        packagePrice: Number(payload.packageItem?.price) || 0,
+        packageName: response.data?.packageName || payload.packageItem?.name || `باقة #${formatted.packageId}`,
+        packagePrice: Number(response.data?.packagePrice ?? payload.packageItem?.price) || 0,
         trainerId: formatted.trainerId,
         trainerName: payload.trainer?.name || (formatted.trainerId ? `كابتن #${formatted.trainerId}` : null),
         paymentMethod: formatted.paymentMethod,
         notes: formatted.notes,
         status: 1, // نشط
+        startDate: response.data?.startDate || new Date().toISOString(),
+        endDate: response.data?.endDate || new Date(Date.now() + 30 * 86400000).toISOString(),
         createdAt: new Date().toISOString(),
-        expiresAt: new Date(Date.now() + 30 * 86400000).toISOString(),
+        expiresAt: response.data?.endDate || new Date(Date.now() + 30 * 86400000).toISOString(),
       });
     }
 
@@ -219,7 +228,7 @@ export const subscriptionsService = {
   },
 
   /**
-   * POST /api/Subscriptions/{id}/freeze
+   * POST /Subscriptions/{id}/freeze
    * @param {string|number} id
    * @param {{ endDate: string, reason?: string }} data
    */
@@ -229,21 +238,21 @@ export const subscriptionsService = {
       reason: String(reason || '').trim()
     };
 
-    const response = await apiClient.post(`/api/Subscriptions/${id}/freeze`, payload);
+    const response = await apiClient.post(`/Subscriptions/${id}/freeze`, payload);
     return response.data;
   },
 
   /**
-   * POST /api/Subscriptions/{id}/unfreeze
+   * POST /Subscriptions/{id}/unfreeze
    * @param {string|number} id
    */
   async unfreezeSubscription(id) {
-    const response = await apiClient.post(`/api/Subscriptions/${id}/unfreeze`);
+    const response = await apiClient.post(`/Subscriptions/${id}/unfreeze`);
     return response.data;
   },
 
   /**
-   * POST /api/Subscriptions/{id}/cancel
+   * POST /Subscriptions/{id}/cancel
    * @param {string|number} id
    * @param {{ reason: string }} data
    */
@@ -252,12 +261,12 @@ export const subscriptionsService = {
       reason: String(reason || '').trim()
     };
 
-    const response = await apiClient.post(`/api/Subscriptions/${id}/cancel`, payload);
+    const response = await apiClient.post(`/Subscriptions/${id}/cancel`, payload);
     return response.data;
   },
 
   /**
-   * GET /api/Subscriptions/financial-summary
+   * GET /Subscriptions/financial-summary
    * @param {string} fromDate (ISO or YYYY-MM-DD)
    * @param {string} toDate (ISO or YYYY-MM-DD)
    */
@@ -265,18 +274,16 @@ export const subscriptionsService = {
     const params = {};
     if (fromDate) {
       params.FromDate = fromDate;
-      params.fromDate = fromDate;
     }
     if (toDate) {
       params.ToDate = toDate;
-      params.toDate = toDate;
     }
 
     try {
-      const response = await apiClient.get('/api/Subscriptions/financial-summary', { params });
+      const response = await apiClient.get('/Subscriptions/financial-summary', { params });
       return response.data;
     } catch (err) {
-      console.warn('GET /api/Subscriptions/financial-summary API error:', err);
+      console.warn('GET /Subscriptions/financial-summary API error:', err);
       throw err;
     }
   }

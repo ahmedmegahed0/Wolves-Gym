@@ -13,7 +13,7 @@ import {
   XCircle,
   Calendar
 } from 'lucide-react';
-import { EMPLOYEE_ROLES, getEmployeeRoleInfo, getEmployeeMe } from '../../services/employeesService';
+import { getEmployeeRoleInfo, getEmployeeMe } from '../../services/employeesService';
 
 export const EmployeeProfileModal = ({ isOpen, onClose }) => {
   const [employee, setEmployee] = useState(null);
@@ -40,7 +40,10 @@ export const EmployeeProfileModal = ({ isOpen, onClose }) => {
 
   if (!isOpen) return null;
 
-  const roleInfo = getEmployeeRoleInfo(employee?.role);
+  const empRoles = Array.isArray(employee?.roles) && employee.roles.length > 0
+    ? employee.roles
+    : (employee?.role !== undefined && employee?.role !== null ? [employee.role] : []);
+  const roleInfo = getEmployeeRoleInfo(empRoles[0]);
 
   return (
     <AnimatePresence>

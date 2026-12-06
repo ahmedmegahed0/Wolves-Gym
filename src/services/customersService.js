@@ -3,17 +3,19 @@ import apiClient, { customerService } from './apiClient';
 /**
  * Customers Service Module
  * Handles:
- * - GET /api/customers
- * - GET /api/customers/{id}
- * - PATCH /api/customers/{id}
- * - PATCH /api/customers/{id}/approval-status
- * - POST /api/customers/{id}/behavior-notes
- * - GET /api/customers/{id}/behavior-notes
- * - GET /api/customers/{id}/attendances
- * - GET /api/customers/me
+ * - POST /customers
+ * - GET /customers
+ * - GET /customers/{id}
+ * - PATCH /customers/{id}
+ * - PATCH /customers/{id}/approval-status
+ * - POST /customers/{id}/behavior-notes
+ * - GET /customers/{id}/behavior-notes
+ * - GET /customers/{id}/attendances
+ * - GET /customers/{id}/subscriptions
+ * - GET /customers/me
  */
 /**
- * POST /api/customers
+ * POST /customers
  * Direct Customer Onboarding from Reception/Admin Dashboard
  * @param {object} customerData
  */
@@ -24,7 +26,7 @@ export const createCustomerDirectly = async (customerData) => {
     return !isNaN(num) && num > 0 ? num : null;
   };
 
-  const response = await apiClient.post('/api/customers', {
+  const response = await apiClient.post('/customers', {
     name: customerData.name?.trim() || '',
     email: customerData.email?.trim() || '',
     phoneNumber: customerData.phoneNumber?.trim() || '',
@@ -51,26 +53,37 @@ export const customersService = {
   createCustomerDirectly,
 
   /**
-   * GET /api/customers
+   * GET /customers
+   * Query: { ApprovalStatus, PageNumber, PageSize, Search, SortBy }
    */
   async getCustomers(params = {}) {
-    return customerService.getCustomers(params);
+    const res = await customerService.getCustomers(params);
+    const rows = Array.isArray(res?.data)
+      ? res.data
+      : Array.isArray(res?.items)
+        ? res.items
+        : [];
+    return {
+      ...res,
+      data: rows,
+      items: rows,
+    };
   },
 
   /**
-   * GET /api/customers/{id}
+   * GET /customers/{id}
    * Get single customer full profile by ID
    * @param {number|string} id
    * @param {{ signal?: AbortSignal }} options
    */
   async getCustomerById(id, { signal } = {}) {
     const cleanId = Number(id);
-    const response = await apiClient.get(`/api/customers/${cleanId}`, { signal });
+    const response = await apiClient.get(`/customers/${cleanId}`, { signal });
     return response.data;
   },
 
   /**
-   * PATCH /api/customers/{id}
+   * PATCH /customers/{id}
    * Update customer profile details
    * @param {number|string} id
    * @param {object} data
@@ -110,11 +123,11 @@ export const customersService = {
     }
 
     try {
-      const response = await apiClient.patch(`/api/customers/${cleanId}`, payload);
+      const response = await apiClient.patch(`/customers/${cleanId}`, payload);
       return response.data || { success: true };
     } catch (patchErr) {
       if (patchErr.response?.status === 405) {
-        const putRes = await apiClient.put(`/api/customers/${cleanId}`, payload);
+        const putRes = await apiClient.put(`/customers/${cleanId}`, payload);
         return putRes.data || { success: true };
       }
       throw patchErr;
@@ -122,7 +135,7 @@ export const customersService = {
   },
 
   /**
-   * PATCH /api/customers/{id}/approval-status
+   * PATCH /customers/{id}/approval-status
    * Change customer approval status (0: Pending, 1: Approved, 2: Rejected)
    * @param {number|string} id
    * @param {number|string|{ status: number }} data
@@ -134,12 +147,12 @@ export const customersService = {
       : Number(data);
     
     const payload = { status: statusVal };
-    const response = await apiClient.patch(`/api/customers/${cleanId}/approval-status`, payload);
+    const response = await apiClient.patch(`/customers/${cleanId}/approval-status`, payload);
     return response.data || { success: true };
   },
 
   /**
-   * POST /api/customers/{id}/behavior-notes
+   * POST /customers/{id}/behavior-notes
    * Add a behavior note to member's record
    * @param {number|string} id
    * @param {string|{ description: string }} descriptionOrData
@@ -150,13 +163,13 @@ export const customersService = {
       ? String(descriptionOrData.description || descriptionOrData.Description || '').trim() 
       : String(descriptionOrData || '').trim();
 
-    const payload = { description, Description: description };
-    const response = await apiClient.post(`/api/customers/${cleanId}/behavior-notes`, payload);
+    const payload = { description };
+    const response = await apiClient.post(`/customers/${cleanId}/behavior-notes`, payload);
     return response.data;
   },
 
   /**
-   * GET /api/customers/{id}/behavior-notes
+   * GET /customers/{id}/behavior-notes
    * Get behavior notes timeline for a member
    * @param {number|string} id
    * @param {{ pageNumber?: number, pageSize?: number, search?: string, sortBy?: string }} params
@@ -180,13 +193,13 @@ export const customersService = {
     }
 
     const qs = query.toString();
-    const url = `/api/customers/${cleanId}/behavior-notes${qs ? `?${qs}` : ''}`;
+    const url = `/customers/${cleanId}/behavior-notes${qs ? `?${qs}` : ''}`;
     const response = await apiClient.get(url, { signal });
     return response.data;
   },
 
   /**
-   * GET /api/customers/{id}/attendances
+   * GET /customers/{id}/attendances
    * Get customer attendances for a specific month and year
    * @param {number|string} id
    * @param {number} month (1-12)
@@ -205,13 +218,69 @@ export const customersService = {
     }
 
     const qs = query.toString();
-    const url = `/api/customers/${cleanId}/attendances${qs ? `?${qs}` : ''}`;
+    const url = `/customers/${cleanId}/attendances${qs ? `?${qs}` : ''}`;
     const response = await apiClient.get(url, { signal });
     return response.data;
   },
 
   /**
-   * GET /api/customers/me
+   * GET /customers/{id}/subscriptions
+   * Get paginated subscriptions history for a specific customer
+   * @param {number|string} customerId
+   * @param {{ status?: number|string, type?: number|string, pageNumber?: number, pageSize?: number, search?: string, sortBy?: string }} params
+   * @param {{ signal?: AbortSignal }} options
+   */
+  async getCustomerSubscriptions(customerId, params = {}, { signal } = {}) {
+    const cleanId = Number(customerId);
+    const query = new URLSearchParams();
+
+    const status = params.status ?? params.Status;
+    if (status !== undefined && status !== null && status !== '') {
+      query.append('Status', String(status));
+    }
+    const type = params.type ?? params.Type;
+    if (type !== undefined && type !== null && type !== '') {
+      query.append('Type', String(type));
+    }
+    const pageNumber = params.pageNumber ?? params.PageNumber;
+    if (pageNumber) query.append('PageNumber', String(pageNumber));
+
+    const pageSize = params.pageSize ?? params.PageSize;
+    if (pageSize) query.append('PageSize', String(pageSize));
+
+    const search = params.search ?? params.Search;
+    if (search && String(search).trim()) query.append('Search', String(search).trim());
+
+    const sortBy = params.sortBy ?? params.SortBy;
+    if (sortBy && String(sortBy).trim()) query.append('SortBy', String(sortBy).trim());
+
+    const qs = query.toString();
+    const url = `/customers/${cleanId}/subscriptions${qs ? `?${qs}` : ''}`;
+    const response = await apiClient.get(url, { signal });
+    const res = response.data;
+    const rows = Array.isArray(res?.data)
+      ? res.data
+      : Array.isArray(res?.items)
+        ? res.items
+        : Array.isArray(res)
+          ? res
+          : [];
+
+    return {
+      ...(res && typeof res === 'object' && !Array.isArray(res) ? res : {}),
+      data: rows,
+      items: rows,
+      currentPage: Number(res?.currentPage ?? res?.pageNumber) || Number(pageNumber) || 1,
+      totalPages: Number(res?.totalPages) || 1,
+      totalCount: typeof res?.totalCount === 'number' ? res.totalCount : rows.length,
+      pageSize: Number(res?.pageSize) || Number(pageSize) || 10,
+      hasPreviousPage: Boolean(res?.hasPreviousPage),
+      hasNextPage: Boolean(res?.hasNextPage),
+    };
+  },
+
+  /**
+   * GET /customers/me
    * Get currently logged-in customer's profile
    */
   async getCustomerMe() {

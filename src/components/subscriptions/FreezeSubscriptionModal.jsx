@@ -82,7 +82,7 @@ export const FreezeSubscriptionModal = ({
         reason: reason.trim()
       });
 
-      const newEnd = response?.newEndDate || response?.endDate;
+      const newEnd = response?.newSubscriptionEndDate || response?.newEndDate || response?.endDate;
       const successMsg = newEnd
         ? `تم تجميد الاشتراك بنجاح. تاريخ الانتهاء الجديد: ${new Date(newEnd).toLocaleDateString('ar-EG')}`
         : 'تم تجميد الاشتراك بنجاح وتمديد فترة العضوية.';
@@ -94,8 +94,10 @@ export const FreezeSubscriptionModal = ({
           ...subscription,
           status: 2, // مجمد
           isFrozen: true,
-          freezeEndDate: endDate,
-          freezeReason: reason.trim(),
+          endDate: newEnd || subscription.endDate,
+          expiresAt: newEnd || subscription.expiresAt,
+          freezeEndDate: response?.freezeEndDate || endDate,
+          freezeReason: response?.reason || reason.trim(),
           ...(response || {})
         });
       }

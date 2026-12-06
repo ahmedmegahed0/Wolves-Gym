@@ -725,9 +725,21 @@ export const TrainersAdminManagement = ({ onSwitchToCards = null }) => {
                             <span className="font-black text-white text-sm block group-hover:text-amber-300 transition-colors">
                               {t.name}
                             </span>
-                            <span className="text-[10px] text-zinc-500 font-mono">
+                            <span className="text-[10px] text-zinc-500 font-mono block">
                               {t.email || `ID #${tId}`}
                             </span>
+                            {Array.isArray(t.roles) && t.roles.length > 0 && (
+                              <div className="flex flex-wrap gap-1 mt-1">
+                                {t.roles.map((r, rIdx) => (
+                                  <span
+                                    key={r?.id ?? rIdx}
+                                    className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-sky-500/10 text-sky-300 border border-sky-500/20"
+                                  >
+                                    {r?.name || r}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         </div>
                       </td>

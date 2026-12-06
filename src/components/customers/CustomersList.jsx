@@ -58,7 +58,7 @@ export const CustomersList = ({ onOpenNewSubscription = null }) => {
   const fetchTabCounts = useCallback(async () => {
     try {
       const allRes = await customerService.getCustomers({ pageSize: 1000 });
-      const allItems = allRes.items || [];
+      const allItems = allRes.data ?? allRes.items ?? [];
       setTabCounts({
         all: allItems.length,
         pending: allItems.filter((c) => Number(c.approvalStatus) === 0).length,
@@ -85,7 +85,7 @@ export const CustomersList = ({ onOpenNewSubscription = null }) => {
         signal,
       });
 
-      setCustomers(result.items || []);
+      setCustomers(result.data ?? result.items ?? []);
       setTotalCount(result.totalCount || 0);
       setTotalPages(result.totalPages || 1);
     } catch (err) {

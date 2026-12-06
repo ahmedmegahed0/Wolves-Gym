@@ -6,6 +6,7 @@ import {
   clearAuthTokens, 
   authService,
   normalizeRole,
+  hasRole as checkUserRole,
   customerService,
   STORAGE_KEYS
 } from '../services/apiClient';
@@ -46,30 +47,55 @@ export const AuthProvider = ({ children }) => {
     });
   }, []);
 
-  // Central Role-Based Destination Resolver (Requirement 2)
+  // RBAC Helper: checks user.roles ([{ id, name }]) and legacy role fallback
+  const hasRole = useCallback(
+    (roleName) => checkUserRole(user, roleName),
+    [user]
+  );
+
+  // Central Role & Profile-Based Destination Resolver
   const redirectUserByRole = useCallback(async (targetUser) => {
-    const role = normalizeRole(targetUser?.role);
+    const profiles = targetUser?.profiles || {};
+    const fallbackRole = normalizeRole(targetUser?.role);
 
     // 1. OperationManager -> /dashboard/operations
-    if (role === 'OperationManager') {
+    if (checkUserRole(targetUser, 'OperationManager') || fallbackRole === 'OperationManager') {
       setActiveAuthView('dashboard');
       navigate('/dashboard/operations', { replace: true });
       return;
     }
 
-    // 2. Receptionist, SuperAdmin, Manager -> /dashboard/reception
-    if (role === 'Receptionist' || role === 'SuperAdmin' || role === 'Manager') {
+    // 2. Receptionist, SuperAdmin, Admin, Manager -> /dashboard/reception
+    if (
+      checkUserRole(targetUser, 'Receptionist') ||
+      checkUserRole(targetUser, 'SuperAdmin') ||
+      checkUserRole(targetUser, 'Admin') ||
+      checkUserRole(targetUser, 'Manager') ||
+      fallbackRole === 'Receptionist' ||
+      fallbackRole === 'SuperAdmin' ||
+      fallbackRole === 'Manager'
+    ) {
       setActiveAuthView('dashboard');
       navigate('/dashboard/reception', { replace: true });
       return;
     }
 
-    // 2. Customer -> GET /api/customers/me check
-    if (role === 'Customer') {
+    // 3. Trainer (via profiles.trainerId or role) -> /dashboard/under-construction
+    if (profiles.trainerId || checkUserRole(targetUser, 'Trainer') || fallbackRole === 'Trainer') {
+      setActiveAuthView('under-construction');
+      navigate('/dashboard/under-construction', { replace: true });
+      return;
+    }
+
+    // 4. Customer (via profiles.customerId or role) -> check approvalStatus
+    if (profiles.customerId || checkUserRole(targetUser, 'Customer') || fallbackRole === 'Customer') {
       try {
-        const profile = await customerService.getCustomerMe();
-        const approvalStatus = profile?.approvalStatus !== undefined ? Number(profile.approvalStatus) : 0;
-        if (approvalStatus === 1) {
+        let approvalStatus = targetUser?.approvalStatus;
+        if (approvalStatus === undefined || approvalStatus === null) {
+          const profile = await customerService.getCustomerMe();
+          approvalStatus = profile?.approvalStatus;
+        }
+        if (Number(approvalStatus) === 1) {
           setActiveAuthView('member');
           navigate('/dashboard/customer', { replace: true });
         } else {
@@ -83,7 +109,14 @@ export const AuthProvider = ({ children }) => {
       return;
     }
 
-    // 3. SuperAdmin, Manager, Trainer -> /dashboard/under-construction
+    // 5. Generic Employee profile -> /dashboard/reception
+    if (profiles.employeeId) {
+      setActiveAuthView('dashboard');
+      navigate('/dashboard/reception', { replace: true });
+      return;
+    }
+
+    // 6. Fallback -> /dashboard/under-construction
     setActiveAuthView('under-construction');
     navigate('/dashboard/under-construction', { replace: true });
   }, [navigate]);
@@ -103,12 +136,23 @@ export const AuthProvider = ({ children }) => {
       toastInfo('تم تسجيل الخروج', 'نورتنا يا كوتش.. مستنينك في التمرين الجاي');
     };
 
+    const handleUserUpdated = () => {
+      updateAuthState();
+    };
+
     window.addEventListener('gym_auth_expired', handleAuthExpired);
     window.addEventListener('gym_auth_logged_out', handleLoggedOut);
+    window.addEventListener('gym_user_updated', handleUserUpdated);
+
+    // Hydrate /Users/me on initial mount if a token is already stored
+    if (getAccessToken()) {
+      authService.getMe().then(updateAuthState).catch(() => {});
+    }
 
     return () => {
       window.removeEventListener('gym_auth_expired', handleAuthExpired);
       window.removeEventListener('gym_auth_logged_out', handleLoggedOut);
+      window.removeEventListener('gym_user_updated', handleUserUpdated);
     };
   }, [toastError, toastInfo, updateAuthState, navigate]);
 
@@ -334,6 +378,7 @@ export const AuthProvider = ({ children }) => {
         isProfileSettingsModalOpen,
         setIsProfileSettingsModalOpen,
         updateCurrentUser,
+        hasRole,
         loading,
         login: handleLogin,
         register: handleRegister,

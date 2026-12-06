@@ -19,7 +19,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { usersService } from '../../services/usersService';
 import { getRoleMeta, trainerService } from '../../services/apiClient';
-import { getEmployeeMe, EMPLOYEE_ROLES } from '../../services/employeesService';
+import { getEmployeeMe } from '../../services/employeesService';
 
 /**
  * UserProfileSettingsModal

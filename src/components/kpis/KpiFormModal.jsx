@@ -126,17 +126,18 @@ export const KpiFormModal = ({ isOpen, onClose, kpi = null, onSuccess }) => {
     setLoading(true);
 
     try {
+      let savedKpi = null;
       if (isEditMode) {
-        // PATCH /api/Kpis/{id}
+        // PATCH /Kpis/{id}
         const payload = {
           name: formData.name.trim(),
           description: formData.description.trim(),
           isActive: Boolean(formData.isActive),
         };
-        await kpisService.updateKpi(kpi.id, payload);
+        savedKpi = await kpisService.updateKpi(kpi.id, payload);
         toastSuccess('تم التعديل بنجاح', `تم تحديث بيانات مؤشر الأداء "${payload.name}" بنجاح.`);
       } else {
-        // POST /api/Kpis
+        // POST /Kpis
         const payload = {
           name: formData.name.trim(),
           description: formData.description.trim(),
@@ -146,7 +147,7 @@ export const KpiFormModal = ({ isOpen, onClose, kpi = null, onSuccess }) => {
         toastSuccess('تمت الإضافة بنجاح', `تم اعتماد مؤشر الأداء الجديد "${payload.name}" بنجاح.`);
       }
 
-      if (onSuccess) onSuccess();
+      if (onSuccess) onSuccess(isEditMode ? savedKpi : undefined);
       onClose();
     } catch (err) {
       console.error('KPI save error:', err);

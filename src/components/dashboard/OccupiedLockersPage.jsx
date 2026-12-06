@@ -89,9 +89,10 @@ export const OccupiedLockersPage = ({
         ? lockersRes.value
         : [];
 
-      const attendeesList = attendancesRes.status === 'fulfilled' && Array.isArray(attendancesRes.value?.data)
-        ? attendancesRes.value.data
-        : [];
+      const rawAttendees = attendancesRes.status === 'fulfilled'
+        ? (attendancesRes.value?.data ?? attendancesRes.value?.items)
+        : null;
+      const attendeesList = Array.isArray(rawAttendees) ? rawAttendees : [];
 
       setLockers(lockersList);
       setActiveAttendances(attendeesList);

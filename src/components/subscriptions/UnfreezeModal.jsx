@@ -31,7 +31,7 @@ export const UnfreezeModal = ({
     try {
       const response = await subscriptionsService.unfreezeSubscription(subscription.id);
       
-      const newEnd = response?.newEndDate || response?.endDate;
+      const newEnd = response?.newSubscriptionEndDate || response?.newEndDate || response?.endDate;
       const successMsg = newEnd 
         ? `تم استئناف الاشتراك بنجاح. تاريخ الانتهاء الجديد: ${new Date(newEnd).toLocaleDateString('ar-EG')}`
         : 'تم إلغاء تجميد الاشتراك واستئناف العضوية فوراً.';
@@ -43,6 +43,8 @@ export const UnfreezeModal = ({
           ...subscription,
           status: 1, // نشط
           isFrozen: false,
+          endDate: newEnd || subscription.endDate,
+          expiresAt: newEnd || subscription.expiresAt,
           freezeEndDate: null,
           ...(response || {})
         });

@@ -218,10 +218,12 @@ export const TrainerKpiReports = ({
     setToDate('');
   };
 
-  const overallAvg = summaryData?.overallAverage !== undefined 
-    ? Number(summaryData.overallAverage).toFixed(1) 
+  const rawOverallAvg = summaryData?.meta?.overallAverage ?? summaryData?.overallAverage;
+  const overallAvg = rawOverallAvg !== undefined && rawOverallAvg !== null
+    ? Number(rawOverallAvg).toFixed(1)
     : '—';
-  const kpiItems = Array.isArray(summaryData?.kpis) ? summaryData.kpis : [];
+  const rawKpis = summaryData?.data ?? summaryData?.kpis;
+  const kpiItems = Array.isArray(rawKpis) ? rawKpis : [];
   const tier = getScoreTier(overallAvg);
 
   // Total evaluations count across all items

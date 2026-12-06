@@ -88,7 +88,8 @@ export const KpisManagement = ({ isEmbedded = false }) => {
           { signal }
         );
 
-        const list = Array.isArray(res?.data) ? res.data : [];
+        const rawList = res?.data ?? res?.items;
+        const list = Array.isArray(rawList) ? rawList : [];
         setKpis(list);
         setTotalCount(res?.totalCount !== undefined ? res.totalCount : list.length);
         setTotalPages(res?.totalPages || Math.ceil((res?.totalCount || list.length || 1) / pageSize) || 1);
@@ -133,7 +134,12 @@ export const KpisManagement = ({ isEmbedded = false }) => {
     );
 
     try {
-      await kpisService.toggleKpiStatus(kpiId, prevKpi);
+      const updatedKpi = await kpisService.toggleKpiStatus(kpiId, prevKpi);
+      if (updatedKpi && typeof updatedKpi === 'object' && updatedKpi.id) {
+        setKpis((prev) =>
+          prev.map((item) => (item.id === kpiId ? { ...item, ...updatedKpi } : item))
+        );
+      }
       toastSuccess(
         nextStatus ? 'تم تفعيل المؤشر' : 'تم تعطيل المؤشر',
         `أصبح مؤشر "${kpi.name}" ${nextStatus ? 'نشطاً ومعتمداً لتقييم الكباتن' : 'معطلاً ومخفياً من التقييمات'}.`
@@ -649,7 +655,15 @@ export const KpisManagement = ({ isEmbedded = false }) => {
           setKpiToEdit(null);
         }}
         kpi={kpiToEdit}
-        onSuccess={() => fetchKpis(true)}
+        onSuccess={(updatedKpi) => {
+          if (updatedKpi && typeof updatedKpi === 'object' && updatedKpi.id) {
+            setKpis((prev) =>
+              prev.map((item) => (item.id === updatedKpi.id ? { ...item, ...updatedKpi } : item))
+            );
+          } else {
+            fetchKpis(true);
+          }
+        }}
       />
 
       {/* View Details Modal */}

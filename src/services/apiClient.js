@@ -2,8 +2,10 @@ import axios from 'axios';
 import { jwtDecode } from 'jwt-decode';
 import { trainersService } from './trainersService';
 
-// Base URL for Wolves Backend API
-export const API_BASE_URL = 'https://wolves.runasp.net';
+// Base URL for BE THE WOLF (Gymify Platform) API
+export const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL || 'https://staging.gymify.hazemhassan.me/api'
+).replace(/\/+$/, '');
 
 // LocalStorage Keys
 export const STORAGE_KEYS = {
@@ -52,6 +54,8 @@ export const USER_ROLES = {
   CUSTOMER: 5,
   RECEPTION: 6,
 };
+
+export const VALID_USER_TYPES = [0, 1, 3, 4];
 
 export const USER_TYPES = {
   UNKNOWN: 0,
@@ -102,6 +106,83 @@ export const normalizeRole = (roleStr = '') => {
   if (r === '1' || r === 'trainer' || r === 'coach') return 'Trainer';
   if (r === 'gator' || r === 'gate' || r === 'gatekeeper') return 'Gator';
   return 'Customer';
+};
+
+/**
+ * Check if a user object has a given role name.
+ * Supports the new `roles: [{ id, name }]` schema as well as legacy `role` string.
+ */
+export const hasRole = (user, roleName) => {
+  if (!user || !roleName) return false;
+  const target = String(roleName).trim().toLowerCase();
+  const targetNorm = normalizeRole(roleName).toLowerCase();
+
+  if (Array.isArray(user.roles) && user.roles.length > 0) {
+    return user.roles.some((r) => {
+      const name = typeof r === 'string' ? r : r?.name;
+      if (!name) return false;
+      return (
+        name.toLowerCase() === target ||
+        normalizeRole(name).toLowerCase() === targetNorm
+      );
+    });
+  }
+
+  if (user.role) {
+    return (
+      String(user.role).toLowerCase() === target ||
+      normalizeRole(user.role).toLowerCase() === targetNorm
+    );
+  }
+
+  return false;
+};
+
+/**
+ * Normalize GetMeQueryResponse (/Users/me) into the stored user object,
+ * preserving `roles: [{ id, name }]` and `profiles: { customerId, employeeId, trainerId }`
+ * while deriving a backward-compatible `role` string for existing UI components.
+ */
+export const normalizeMeResponse = (meData, fallbackEmail = '') => {
+  if (!meData || typeof meData !== 'object') return null;
+
+  const roles = Array.isArray(meData.roles)
+    ? meData.roles.map((r) =>
+        typeof r === 'string' ? { id: null, name: r } : { id: r?.id ?? null, name: r?.name ?? '' }
+      )
+    : [];
+
+  const profiles = {
+    customerId: meData.profiles?.customerId ?? null,
+    employeeId: meData.profiles?.employeeId ?? null,
+    trainerId: meData.profiles?.trainerId ?? null,
+  };
+
+  let derivedRole = 'Customer';
+  if (roles.length > 0 && roles[0]?.name) {
+    derivedRole = normalizeRole(roles[0].name);
+  } else if (profiles.trainerId) {
+    derivedRole = 'Trainer';
+  } else if (profiles.employeeId) {
+    derivedRole = meData.userType === USER_TYPES.SUPERADMIN ? 'SuperAdmin' : 'Receptionist';
+  } else if (meData.userType === USER_TYPES.SUPERADMIN) {
+    derivedRole = 'SuperAdmin';
+  } else if (meData.userType === USER_TYPES.CUSTOMER || profiles.customerId) {
+    derivedRole = 'Customer';
+  }
+
+  return {
+    id: meData.id ?? null,
+    name: meData.name || (fallbackEmail ? fallbackEmail.split('@')[0] : 'وحش الجيم'),
+    email: meData.email || fallbackEmail || '',
+    phoneNumber: meData.phoneNumber || '',
+    userType: meData.userType ?? 0,
+    roles,
+    role: derivedRole,
+    approvalStatus: meData.approvalStatus ?? null,
+    isActive: meData.isActive ?? true,
+    profiles,
+  };
 };
 
 /**
@@ -410,20 +491,28 @@ const processQueue = (error, token = null) => {
 
 // Auth endpoints that should NEVER send a Bearer token
 const AUTH_PUBLIC_ENDPOINTS = [
-  '/api/Authentication/login',
-  '/api/Authentication/register-customer',
-  '/api/Authentication/google',
-  '/api/Authentication/confirm-email',
-  '/api/Authentication/resend-confirmation-email',
-  '/api/Authentication/send-reset-password-email',
-  '/api/Authentication/validate-reset-password-code',
-  '/api/Authentication/reset-password',
+  '/Authentication/login',
+  '/Authentication/register-customer',
+  '/Authentication/google',
+  '/Authentication/confirm-email',
+  '/Authentication/resend-confirmation-email',
+  '/Authentication/send-reset-password-email',
+  '/Authentication/validate-reset-password-code',
+  '/Authentication/reset-password',
 ];
 
-// Request Interceptor: Inject Bearer Token (skip auth endpoints)
+// Request Interceptor: Normalize /api prefix & Inject Bearer Token (skip public auth endpoints)
 apiClient.interceptors.request.use(
   (config) => {
-    const isAuthEndpoint = AUTH_PUBLIC_ENDPOINTS.some((ep) => config.url?.includes(ep));
+    if (typeof config.url === 'string' && config.url.startsWith('/')) {
+      config.url = config.url.replace(/^\/api(?=\/)/i, '');
+    }
+
+    console.log('[apiClient] Request URL:', `${config.baseURL || ''}${config.url || ''}`);
+
+    const isAuthEndpoint = AUTH_PUBLIC_ENDPOINTS.some((ep) =>
+      config.url?.toLowerCase().includes(ep.toLowerCase())
+    );
     if (!isAuthEndpoint) {
       const token = getAccessToken();
       if (token && !config.headers.Authorization) {
@@ -655,10 +744,11 @@ apiClient.interceptors.response.use(
 
     // Check if error is 401 and eligible for silent refresh
     if (error.response?.status === 401 && !originalRequest._retry) {
-      const isAuthEndpoint = 
-        originalRequest.url.includes('/api/Authentication/login') ||
-        originalRequest.url.includes('/api/Authentication/refresh-token') ||
-        originalRequest.url.includes('/api/Authentication/register-customer');
+      const reqUrl = originalRequest.url || '';
+      const isAuthEndpoint =
+        reqUrl.includes('/Authentication/login') ||
+        reqUrl.includes('/Authentication/refresh-token') ||
+        reqUrl.includes('/Authentication/register-customer');
 
       if (!isAuthEndpoint) {
         const storedRefreshToken = getRefreshToken();
@@ -683,7 +773,7 @@ apiClient.interceptors.response.use(
           try {
             // Call refresh token endpoint directly with unintercepted axios call
             const refreshResponse = await axios.post(
-              `${API_BASE_URL}/api/Authentication/refresh-token`,
+              `${API_BASE_URL}/Authentication/refresh-token`,
               {
                 accessToken: storedAccessToken,
                 refreshToken: storedRefreshToken,
@@ -703,6 +793,23 @@ apiClient.interceptors.response.use(
                 accessToken: newAccessToken,
                 refreshToken: newRefreshToken,
               });
+
+              // Hydrate user profile from GET /Users/me after token refresh
+              try {
+                const meResponse = await axios.get(`${API_BASE_URL}/Users/me`, {
+                  headers: {
+                    Authorization: `Bearer ${newAccessToken}`,
+                    Accept: 'application/json',
+                  },
+                });
+                const hydratedUser = normalizeMeResponse(meResponse.data);
+                if (hydratedUser) {
+                  setAuthTokens({ userInfo: hydratedUser });
+                  window.dispatchEvent(new CustomEvent('gym_user_updated', { detail: hydratedUser }));
+                }
+              } catch (meErr) {
+                console.warn('GET /Users/me after refresh-token failed:', meErr?.message);
+              }
 
               processQueue(null, newAccessToken);
               originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
@@ -734,7 +841,21 @@ apiClient.interceptors.response.use(
 // Authentication Service Endpoints
 export const authService = {
   /**
-   * POST /api/Authentication/register-customer
+   * GET /Users/me
+   * Hydrates user profile, roles ([{ id, name }]), and profiles ({ customerId, employeeId, trainerId })
+   */
+  async getMe(fallbackEmail = '') {
+    const response = await apiClient.get('/Users/me', { skipCache: true });
+    const hydratedUser = normalizeMeResponse(response.data, fallbackEmail);
+    if (hydratedUser) {
+      setAuthTokens({ userInfo: hydratedUser, fallbackEmail });
+      window.dispatchEvent(new CustomEvent('gym_user_updated', { detail: hydratedUser }));
+    }
+    return hydratedUser || response.data;
+  },
+
+  /**
+   * POST /Authentication/register-customer
    * Body: { name, email, password, confirmPassword, phoneNumber }
    */
   async register({ name, email, password, confirmPassword, phoneNumber }) {
@@ -745,12 +866,12 @@ export const authService = {
       confirmPassword: String(confirmPassword || ''),
       phoneNumber: String(phoneNumber || '').trim(),
     };
-    const response = await apiClient.post('/api/Authentication/register-customer', payload);
+    const response = await apiClient.post('/Authentication/register-customer', payload);
     return response.data;
   },
 
   /**
-   * POST /api/Authentication/login
+   * POST /Authentication/login
    * Body: { email, password }
    */
   async login({ email, password }) {
@@ -762,64 +883,83 @@ export const authService = {
       password: String(password || ''),
     };
 
-    try {
-      const response = await apiClient.post('/api/Authentication/login', payload);
-      
-      // Save tokens if present in response
-      const data = response.data;
-      const accessToken = data?.accessToken || data?.token || (typeof data === 'string' ? data : null);
-      const refreshToken = data?.refreshToken || null;
+    const response = await apiClient.post('/Authentication/login', payload);
 
-      if (accessToken) {
-        const userInfo = extractUserFromToken(accessToken, payload.email);
-        if (data?.user?.name) userInfo.name = data.user.name;
-        if (data?.user?.id) userInfo.id = data.user.id;
-        if (data?.user?.role) userInfo.role = normalizeRole(data.user.role);
-        setAuthTokens({
-          accessToken,
-          refreshToken,
-          userInfo,
-          fallbackEmail: payload.email,
-        });
-      }
-
-      return response.data;
-    } catch (err) {
-      throw err;
-    }
-  },
-
-  /**
-   * POST /api/Authentication/google
-   * Body: { idToken, userType: 0 }
-   */
-  async googleLogin({ idToken, userType = 0 }) {
-    // Clear any stale tokens BEFORE Google login
-    clearAuthTokens();
-
-    const payload = {
-      idToken: String(idToken || '').trim(),
-      userType: Number(userType),
-    };
-    const response = await apiClient.post('/api/Authentication/google', payload);
-    
+    // Save tokens if present in response
     const data = response.data;
     const accessToken = data?.accessToken || data?.token || (typeof data === 'string' ? data : null);
-    const refreshToken = data?.refreshToken;
+    const refreshToken = data?.refreshToken || null;
 
     if (accessToken) {
+      const fallbackUser = extractUserFromToken(accessToken, payload.email);
+      if (data?.user?.name) fallbackUser.name = data.user.name;
+      if (data?.user?.id) fallbackUser.id = data.user.id;
+      if (data?.user?.role) fallbackUser.role = normalizeRole(data.user.role);
+
       setAuthTokens({
         accessToken,
         refreshToken,
-        userInfo: { email: data?.email, name: data?.name || 'Google User' },
+        userInfo: fallbackUser,
+        fallbackEmail: payload.email,
       });
+
+      // Hydrate complete user state from GET /Users/me
+      try {
+        await authService.getMe(payload.email);
+      } catch (meErr) {
+        console.warn('GET /Users/me after login failed, using token claims fallback:', meErr?.message);
+      }
     }
 
     return response.data;
   },
 
   /**
-   * POST /api/Authentication/confirm-email
+   * POST /Authentication/google
+   * Body: { idToken, userType } (allowed UserType values: 0, 1, 3, 4)
+   */
+  async googleLogin({ idToken, userType = 0 }) {
+    // Clear any stale tokens BEFORE Google login
+    clearAuthTokens();
+
+    const parsedType = Number(userType);
+    const safeUserType = VALID_USER_TYPES.includes(parsedType) ? parsedType : USER_TYPES.UNKNOWN;
+
+    const payload = {
+      idToken: String(idToken || '').trim(),
+      userType: safeUserType,
+    };
+    const response = await apiClient.post('/Authentication/google', payload);
+
+    const data = response.data;
+    const accessToken = data?.accessToken || data?.token || (typeof data === 'string' ? data : null);
+    const refreshToken = data?.refreshToken;
+
+    if (accessToken) {
+      const fallbackUser = extractUserFromToken(accessToken, data?.email || '');
+      if (data?.email) fallbackUser.email = data.email;
+      if (data?.name) fallbackUser.name = data.name;
+
+      setAuthTokens({
+        accessToken,
+        refreshToken,
+        userInfo: fallbackUser,
+        fallbackEmail: data?.email || '',
+      });
+
+      // Hydrate complete user state from GET /Users/me
+      try {
+        await authService.getMe(data?.email || '');
+      } catch (meErr) {
+        console.warn('GET /Users/me after Google login failed, using token claims fallback:', meErr?.message);
+      }
+    }
+
+    return response.data;
+  },
+
+  /**
+   * POST /Authentication/confirm-email
    * Body: { email, code }
    */
   async confirmEmail({ email, code }) {
@@ -827,49 +967,68 @@ export const authService = {
       email: String(email || '').trim().toLowerCase(),
       code: String(code || '').trim(),
     };
-    const response = await apiClient.post('/api/Authentication/confirm-email', payload);
+    const response = await apiClient.post('/Authentication/confirm-email', payload);
     return response.data;
   },
 
   /**
-   * POST /api/Authentication/resend-confirmation-email
+   * POST /Authentication/resend-confirmation-email
    * Body: { email }
    */
   async resendConfirmationEmail({ email }) {
     const payload = {
       email: String(email || '').trim().toLowerCase(),
     };
-    const response = await apiClient.post('/api/Authentication/resend-confirmation-email', payload);
+    const response = await apiClient.post('/Authentication/resend-confirmation-email', payload);
     return response.data;
   },
 
   /**
-   * POST /api/Authentication/refresh-token
+   * POST /Authentication/refresh-token
    * Body: { accessToken, refreshToken }
    */
-  async refreshToken({ accessToken, refreshToken }) {
+  async refreshToken({ accessToken, refreshToken } = {}) {
     const payload = {
       accessToken: String(accessToken || getAccessToken()).trim(),
       refreshToken: String(refreshToken || getRefreshToken()).trim(),
     };
-    const response = await apiClient.post('/api/Authentication/refresh-token', payload);
+    const response = await apiClient.post('/Authentication/refresh-token', payload);
+
+    const data = response.data;
+    const newAccessToken = data?.accessToken || data?.token || (typeof data === 'string' ? data : null);
+    const newRefreshToken = data?.refreshToken || payload.refreshToken;
+
+    if (newAccessToken) {
+      setAuthTokens({
+        accessToken: newAccessToken,
+        refreshToken: newRefreshToken,
+      });
+
+      // Hydrate complete user state from GET /Users/me
+      try {
+        await authService.getMe();
+      } catch (meErr) {
+        console.warn('GET /Users/me after refresh-token failed:', meErr?.message);
+      }
+    }
+
     return response.data;
   },
 
   /**
-   * POST /api/Authentication/send-reset-password-email
+   * POST /Authentication/send-reset-password-email
    * Body: { email }
    */
   async sendResetPasswordEmail({ email }) {
     const payload = {
       email: String(email || '').trim().toLowerCase(),
     };
-    const response = await apiClient.post('/api/Authentication/send-reset-password-email', payload);
+    const response = await apiClient.post('/Authentication/send-reset-password-email', payload);
     return response.data;
   },
 
   /**
-   * POST /api/Authentication/validate-reset-password-code
+   * POST /Authentication/validate-reset-password-code
    * Body: { email, code }
    */
   async validateResetPasswordCode({ email, code }) {
@@ -877,12 +1036,12 @@ export const authService = {
       email: String(email || '').trim().toLowerCase(),
       code: String(code || '').trim(),
     };
-    const response = await apiClient.post('/api/Authentication/validate-reset-password-code', payload);
+    const response = await apiClient.post('/Authentication/validate-reset-password-code', payload);
     return response.data; // returns { isValid: boolean }
   },
 
   /**
-   * POST /api/Authentication/reset-password
+   * POST /Authentication/reset-password
    * Body: { email, code, newPassword, confirmNewPassword }
    */
   async resetPassword({ email, code, newPassword, confirmNewPassword }) {
@@ -892,12 +1051,12 @@ export const authService = {
       newPassword: String(newPassword || ''),
       confirmNewPassword: String(confirmNewPassword || ''),
     };
-    const response = await apiClient.post('/api/Authentication/reset-password', payload);
+    const response = await apiClient.post('/Authentication/reset-password', payload);
     return response.data;
   },
 
   /**
-   * POST /api/Authentication/change-password
+   * POST /Authentication/change-password
    * Body: { currentPassword, newPassword, confirmNewPassword }
    */
   async changePassword({ currentPassword, newPassword, confirmNewPassword }) {
@@ -906,19 +1065,19 @@ export const authService = {
       newPassword: String(newPassword || ''),
       confirmNewPassword: String(confirmNewPassword || ''),
     };
-    const response = await apiClient.post('/api/Authentication/change-password', payload);
+    const response = await apiClient.post('/Authentication/change-password', payload);
     return response.data;
   },
 
   /**
-   * POST /api/Authentication/logout
+   * POST /Authentication/logout
    * Body: { refreshToken }
    */
   async logout() {
     const storedRefreshToken = getRefreshToken();
     try {
       if (storedRefreshToken) {
-        await apiClient.post('/api/Authentication/logout', {
+        await apiClient.post('/Authentication/logout', {
           refreshToken: storedRefreshToken,
         });
       }
@@ -948,7 +1107,7 @@ export const customerService = {
     if (sortBy && sortBy.trim()) params.append('SortBy', sortBy.trim());
 
     try {
-      const response = await apiClient.get(`/api/customers?${params.toString()}`, { signal });
+      const response = await apiClient.get(`/customers?${params.toString()}`, { signal });
       const data = response.data;
 
       // Handle paginated envelope vs flat array
@@ -999,7 +1158,7 @@ export const customerService = {
    */
   async updateApprovalStatus(id, status) {
     const payload = { status: Number(status) };
-    const response = await apiClient.patch(`/api/customers/${id}/approval-status`, payload);
+    const response = await apiClient.patch(`/customers/${id}/approval-status`, payload);
     return response.data || { success: true };
   },
 
@@ -1043,11 +1202,11 @@ export const customerService = {
 
     // Backend uses PATCH /api/customers/{id} with PUT fallback
     try {
-      const response = await apiClient.patch(`/api/customers/${id}`, payload);
+      const response = await apiClient.patch(`/customers/${id}`, payload);
       return response.data || { success: true };
     } catch (patchErr) {
       if (patchErr.response?.status === 405) {
-        const putRes = await apiClient.put(`/api/customers/${id}`, payload);
+        const putRes = await apiClient.put(`/customers/${id}`, payload);
         return putRes.data || { success: true };
       }
       throw patchErr;
@@ -1059,7 +1218,7 @@ export const customerService = {
    */
   async getCustomerById(id, { signal } = {}) {
     const cleanId = Number(id);
-    const response = await apiClient.get(`/api/customers/${cleanId}`, { signal });
+    const response = await apiClient.get(`/customers/${cleanId}`, { signal });
     return response.data;
   },
 
@@ -1085,7 +1244,7 @@ export const customerService = {
       return !isNaN(num) && num > 0 ? num : null;
     };
 
-    const response = await apiClient.post('/api/customers', {
+    const response = await apiClient.post('/customers', {
       name: customerData.name?.trim() || '',
       email: customerData.email?.trim() || '',
       phoneNumber: customerData.phoneNumber?.trim() || '',
@@ -1115,7 +1274,7 @@ export const customerService = {
       : String(descriptionOrData || '').trim();
 
     const payload = { description, Description: description };
-    const response = await apiClient.post(`/api/customers/${cleanId}/behavior-notes`, payload);
+    const response = await apiClient.post(`/customers/${cleanId}/behavior-notes`, payload);
     return response.data;
   },
 
@@ -1140,7 +1299,7 @@ export const customerService = {
     }
 
     const qs = query.toString();
-    const url = `/api/customers/${cleanId}/behavior-notes${qs ? `?${qs}` : ''}`;
+    const url = `/customers/${cleanId}/behavior-notes${qs ? `?${qs}` : ''}`;
     const response = await apiClient.get(url, { signal });
     return response.data;
   },
@@ -1160,7 +1319,7 @@ export const customerService = {
     }
 
     const qs = query.toString();
-    const url = `/api/customers/${cleanId}/attendances${qs ? `?${qs}` : ''}`;
+    const url = `/customers/${cleanId}/attendances${qs ? `?${qs}` : ''}`;
     const response = await apiClient.get(url, { signal });
     return response.data;
   },
@@ -1169,7 +1328,7 @@ export const customerService = {
    * GET /api/customers/me
    */
   async getCustomerMe() {
-    const response = await apiClient.get('/api/customers/me');
+    const response = await apiClient.get('/customers/me');
     return response.data;
   },
 };
@@ -1177,7 +1336,7 @@ export const customerService = {
 // Attendance Service Methods
 export const attendanceService = {
   async getCurrentOccupancy({ signal } = {}) {
-    const response = await apiClient.get('/api/Attendances/current-occupancy', { signal });
+    const response = await apiClient.get('/Attendances/current-occupancy', { signal });
     return response.data;
   },
 
@@ -1193,10 +1352,38 @@ export const attendanceService = {
     if (sortBy && sortBy.trim()) params.append('SortBy', sortBy.trim());
 
     try {
-      const response = await apiClient.get(`/api/Attendances?${params.toString()}`, { signal });
-      return response.data;
-    } catch {
-      return { data: [], totalCount: 0 };
+      const response = await apiClient.get(`/Attendances?${params.toString()}`, { signal });
+      const res = response.data;
+      const rows = Array.isArray(res?.data)
+        ? res.data
+        : Array.isArray(res?.items)
+          ? res.items
+          : Array.isArray(res)
+            ? res
+            : [];
+      return {
+        ...(res && typeof res === 'object' && !Array.isArray(res) ? res : {}),
+        data: rows,
+        currentPage: Number(res?.currentPage ?? res?.pageNumber) || pageNumber,
+        totalPages: Number(res?.totalPages) || 0,
+        totalCount: typeof res?.totalCount === 'number' ? res.totalCount : rows.length,
+        pageSize: Number(res?.pageSize) || pageSize,
+        hasPreviousPage: Boolean(res?.hasPreviousPage),
+        hasNextPage: Boolean(res?.hasNextPage),
+      };
+    } catch (err) {
+      if (axios.isCancel(err) || err.name === 'CanceledError' || err.code === 'ERR_CANCELED') {
+        throw err;
+      }
+      return {
+        data: [],
+        currentPage: pageNumber,
+        totalPages: 0,
+        totalCount: 0,
+        pageSize,
+        hasPreviousPage: false,
+        hasNextPage: false,
+      };
     }
   },
 
@@ -1209,7 +1396,7 @@ export const attendanceService = {
     };
     console.log('Check-in Payload:', payload);
     try {
-      const response = await apiClient.post('/api/Attendances/check-in', payload);
+      const response = await apiClient.post('/Attendances/check-in', payload);
       return response.data || { success: true };
     } catch (error) {
       console.error('Check-in API error:', {
@@ -1225,7 +1412,7 @@ export const attendanceService = {
     const payload = {
       code: String(code).trim(),
     };
-    const response = await apiClient.post('/api/Attendances/check-out', payload);
+    const response = await apiClient.post('/Attendances/check-out', payload);
     return response.data || { success: true };
   },
 
@@ -1241,34 +1428,51 @@ export const attendanceService = {
 // Lockers Service Methods for Lockers Management Module
 export const lockerService = {
   /**
-   * GET /api/Lockers
-   * @param {boolean|undefined|null} isActive - Optional filter (true = active, false = inactive, undefined = all)
+   * GET /Lockers
+   * @param {boolean|{ isActive?: boolean, search?: string }|undefined|null} paramsOrIsActive
    * @returns {Promise<Array<{ id: number, number: number, isActive: boolean, isAvailable: boolean, createdAt: string, updatedAt: string|null }>>}
    */
-  async getLockers(isActive = undefined, { signal } = {}) {
-    let url = '/api/Lockers';
-    if (typeof isActive === 'boolean') {
-      url += `?isActive=${isActive}`;
+  async getLockers(paramsOrIsActive = undefined, { signal } = {}) {
+    const query = new URLSearchParams();
+    if (typeof paramsOrIsActive === 'boolean') {
+      query.append('isActive', String(paramsOrIsActive));
+    } else if (paramsOrIsActive && typeof paramsOrIsActive === 'object') {
+      if (typeof paramsOrIsActive.isActive === 'boolean') {
+        query.append('isActive', String(paramsOrIsActive.isActive));
+      }
+      if (paramsOrIsActive.search && String(paramsOrIsActive.search).trim()) {
+        query.append('search', String(paramsOrIsActive.search).trim());
+      }
     }
+
+    const qs = query.toString();
+    const url = `/Lockers${qs ? `?${qs}` : ''}`;
     const response = await apiClient.get(url, { signal });
-    const list = Array.isArray(response.data) ? response.data : [];
-    return list.sort((a, b) => Number(a.number) - Number(b.number));
+    const raw = response.data;
+    const list = Array.isArray(raw)
+      ? raw
+      : Array.isArray(raw?.data)
+        ? raw.data
+        : Array.isArray(raw?.items)
+          ? raw.items
+          : [];
+    return [...list].sort((a, b) => Number(a.number) - Number(b.number));
   },
 
   /**
-   * POST /api/Lockers
+   * POST /Lockers
    * @param {{ number: number }} payload
    */
   async createLocker({ number }) {
     const payload = {
       number: Number(number),
     };
-    const response = await apiClient.post('/api/Lockers', payload);
+    const response = await apiClient.post('/Lockers', payload);
     return response.data;
   },
 
   /**
-   * PATCH /api/Lockers/{id}/status
+   * PATCH /Lockers/{id}/status
    * @param {number|string} id
    * @param {boolean} isActive
    */
@@ -1276,28 +1480,26 @@ export const lockerService = {
     const payload = {
       isActive: Boolean(isActive),
     };
-    const response = await apiClient.patch(`/api/Lockers/${id}/status`, payload);
+    const response = await apiClient.patch(`/Lockers/${id}/status`, payload);
     return response.data;
   },
 
   /**
-   * Edit Locker Details: PATCH /api/Lockers/{id} (with fallback to PUT /api/Lockers/{id})
+   * Edit Locker Details: PATCH /Lockers/{id} (with fallback to PUT /Lockers/{id})
    * @param {number|string} id
-   * @param {{ number: number, isActive?: boolean }} data
+   * @param {{ number: number, isActive?: boolean|null }} data
    */
-  async updateLocker(id, { number, isActive }) {
+  async updateLocker(id, { number, isActive = null }) {
     const payload = {
       number: Number(number),
+      isActive: typeof isActive === 'boolean' ? isActive : null,
     };
-    if (typeof isActive === 'boolean') {
-      payload.isActive = isActive;
-    }
     try {
-      const response = await apiClient.patch(`/api/Lockers/${id}`, payload);
+      const response = await apiClient.patch(`/Lockers/${id}`, payload);
       return response.data;
     } catch (err) {
       if (err.response?.status === 405) {
-        const putRes = await apiClient.put(`/api/Lockers/${id}`, payload);
+        const putRes = await apiClient.put(`/Lockers/${id}`, payload);
         return putRes.data;
       }
       throw err;
@@ -1369,7 +1571,7 @@ export const packageService = {
     if (sortBy && sortBy.trim()) query.append('SortBy', sortBy.trim());
 
     try {
-      const response = await apiClient.get(`/api/Packages?${query.toString()}`, { signal });
+      const response = await apiClient.get(`/Packages?${query.toString()}`, { signal });
       const payload = response.data;
 
       // Handle standard paginated response { data: [...], totalCount: ... }
@@ -1439,7 +1641,7 @@ export const packageService = {
     if (sortBy && sortBy.trim()) query.append('SortBy', sortBy.trim());
 
     try {
-      const response = await apiClient.get(`/api/Packages/management?${query.toString()}`, { signal });
+      const response = await apiClient.get(`/Packages/management?${query.toString()}`, { signal });
       const payload = response.data;
 
       if (payload && Array.isArray(payload.data)) {
@@ -1478,7 +1680,7 @@ export const packageService = {
    * GET /api/Packages/{id}
    */
   async getPackageById(id) {
-    const response = await apiClient.get(`/api/Packages/${id}`);
+    const response = await apiClient.get(`/Packages/${id}`);
     return response.data;
   },
 
@@ -1486,12 +1688,12 @@ export const packageService = {
    * GET /api/Packages/management/{id}
    */
   async getManagementPackageById(id) {
-    const response = await apiClient.get(`/api/Packages/management/${id}`);
+    const response = await apiClient.get(`/Packages/management/${id}`);
     return response.data;
   },
 
   /**
-   * POST /api/Packages
+   * POST /Packages
    * Body: { name, price, duration, description, isActive, type, trainerId }
    */
   async createPackage({ name, price, duration, description, isActive = true, type = 0, trainerId = null }) {
@@ -1503,15 +1705,15 @@ export const packageService = {
       description: String(description || '').trim(),
       isActive: Boolean(isActive),
       type: pkgType,
-      trainerId: pkgType === PACKAGE_TYPES.PRIVATE && trainerId ? Number(trainerId) : null,
+      trainerId: pkgType !== PACKAGE_TYPES.REGULAR && trainerId ? Number(trainerId) : null,
     };
 
-    const response = await apiClient.post('/api/Packages', payload);
+    const response = await apiClient.post('/Packages', payload);
     return response.data;
   },
 
   /**
-   * PATCH /api/Packages/{id} (with fallback to PUT /api/Packages/{id})
+   * PATCH /Packages/{id} (with fallback to PUT /Packages/{id})
    * Body: { name, price, duration, description, isActive, type, trainerId }
    */
   async updatePackage(id, { name, price, duration, description, isActive, type = 0, trainerId = null }) {
@@ -1523,15 +1725,15 @@ export const packageService = {
       description: String(description || '').trim(),
       isActive: Boolean(isActive),
       type: pkgType,
-      trainerId: pkgType === PACKAGE_TYPES.PRIVATE && trainerId ? Number(trainerId) : null,
+      trainerId: pkgType !== PACKAGE_TYPES.REGULAR && trainerId ? Number(trainerId) : null,
     };
 
     try {
-      const response = await apiClient.patch(`/api/Packages/${id}`, payload);
+      const response = await apiClient.patch(`/Packages/${id}`, payload);
       return response.data;
     } catch (patchErr) {
       if (patchErr.response?.status === 405) {
-        const putRes = await apiClient.put(`/api/Packages/${id}`, payload);
+        const putRes = await apiClient.put(`/Packages/${id}`, payload);
         return putRes.data;
       }
       throw patchErr;
@@ -1601,7 +1803,7 @@ export const subscriptionService = {
     };
 
     try {
-      const response = await apiClient.post('/api/Subscriptions', payload);
+      const response = await apiClient.post('/Subscriptions', payload);
 
       // Create rich history record
       const durationDays = Number(packageItem?.duration) || 30;
@@ -1698,7 +1900,7 @@ export const trainerService = {
     if (sortBy && sortBy.trim()) query.append('SortBy', sortBy.trim());
 
     try {
-      const response = await apiClient.get(`/api/Trainers?${query.toString()}`, { signal });
+      const response = await apiClient.get(`/Trainers?${query.toString()}`, { signal });
       const payload = response.data;
 
       let list = [];
@@ -1773,7 +1975,7 @@ export const trainerService = {
     if (sortBy && sortBy.trim()) query.append('SortBy', sortBy.trim());
 
     try {
-      const response = await apiClient.get(`/api/Trainers/management?${query.toString()}`, { signal });
+      const response = await apiClient.get(`/Trainers/management?${query.toString()}`, { signal });
       const payload = response.data;
 
       if (payload && Array.isArray(payload.data)) {
@@ -1818,7 +2020,7 @@ export const trainerService = {
    * GET /api/Trainers/{id}
    */
   async getTrainerById(id) {
-    const response = await apiClient.get(`/api/Trainers/${id}`);
+    const response = await apiClient.get(`/Trainers/${id}`);
     return response.data;
   },
 
@@ -1835,7 +2037,7 @@ export const trainerService = {
       isActive: Boolean(isActive),
     };
 
-    const response = await apiClient.patch(`/api/Trainers/${id}`, payload);
+    const response = await apiClient.patch(`/Trainers/${id}`, payload);
     return response.data;
   },
 
@@ -1857,7 +2059,7 @@ export const trainerService = {
    * GET /api/Trainers/me (Profile of currently logged-in coach)
    */
   async getTrainerMe({ signal } = {}) {
-    const response = await apiClient.get('/api/Trainers/me', { signal });
+    const response = await apiClient.get('/Trainers/me', { signal });
     return response.data;
   },
 

@@ -12,7 +12,7 @@ import LandingPage from './components/landing/LandingPage';
 import AuthContainer from './components/auth/AuthContainer';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import KpisManagement from './components/kpis/KpisManagement';
-import EmployeesManagementPage from './components/employees/EmployeesManagementPage';
+import StaffDirectoryPage from './components/employees/StaffDirectoryPage';
 import { ToastProvider } from './context/ToastContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { normalizeRole } from './services/apiClient';
@@ -141,7 +141,7 @@ function App() {
                 element={
                   <ProtectedRoute allowedRoles={['Receptionist', 'Reception', 'Admin', 'SuperAdmin', 'Owner', 'Manager', 'OperationManager']}>
                     <div className="min-h-screen bg-black bg-wolf-mesh p-4 sm:p-8">
-                      <EmployeesManagementPage />
+                      <StaffDirectoryPage />
                     </div>
                   </ProtectedRoute>
                 }

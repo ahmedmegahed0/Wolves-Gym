@@ -23,7 +23,6 @@ import {
 import { 
   getEmployees, 
   updateEmployee, 
-  EMPLOYEE_ROLES,
   getEmployeeRoleInfo 
 } from '../../services/employeesService';
 import { translateServerErrorMessage } from '../../services/apiClient';
@@ -79,16 +78,14 @@ export const EmployeesManagementPage = ({ isEmbedded = false }) => {
 
       const res = await getEmployees(params);
       
-      // Handle both pagination formats ({ items, totalCount } or array)
-      if (res && Array.isArray(res.items)) {
-        setEmployees(res.items);
-        setTotalCount(res.totalCount || res.items.length);
+      // Handle pagination format ({ data, totalCount } with items fallback)
+      const list = res?.data ?? res?.items;
+      if (Array.isArray(list)) {
+        setEmployees(list);
+        setTotalCount(typeof res?.totalCount === 'number' ? res.totalCount : list.length);
       } else if (Array.isArray(res)) {
         setEmployees(res);
         setTotalCount(res.length);
-      } else if (res && Array.isArray(res.data)) {
-        setEmployees(res.data);
-        setTotalCount(res.totalCount || res.data.length);
       } else {
         setEmployees([]);
         setTotalCount(0);
@@ -316,7 +313,9 @@ export const EmployeesManagementPage = ({ isEmbedded = false }) => {
                 </tr>
               ) : (
                 employees.map((emp) => {
-                  const roleInfo = getEmployeeRoleInfo(emp.role);
+                  const empRoles = Array.isArray(emp.roles) && emp.roles.length > 0
+                    ? emp.roles
+                    : (emp.role !== undefined && emp.role !== null ? [emp.role] : []);
                   const isToggling = togglingId === emp.id;
                   const isSelf = Boolean(
                     user && (
@@ -352,11 +351,27 @@ export const EmployeesManagementPage = ({ isEmbedded = false }) => {
                         </div>
                       </td>
 
-                      {/* Role Badge */}
-                      <td className="py-4 px-5 whitespace-nowrap">
-                        <span className={`inline-flex items-center text-xs font-semibold px-2.5 py-1 rounded-full border ${roleInfo?.badge || 'text-zinc-400 bg-zinc-800 border-zinc-700'}`}>
-                          {roleInfo?.name || `رتبة (${emp.role})`}
-                        </span>
+                      {/* Role Badges (supports multiple roles from employee.roles) */}
+                      <td className="py-4 px-5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {empRoles.length > 0 ? (
+                            empRoles.map((r, idx) => {
+                              const roleInfo = getEmployeeRoleInfo(r);
+                              return (
+                                <span
+                                  key={r?.id ?? idx}
+                                  className={`inline-flex items-center text-xs font-semibold px-2.5 py-1 rounded-full border ${roleInfo?.badge || 'text-zinc-400 bg-zinc-800 border-zinc-700'}`}
+                                >
+                                  {roleInfo?.name || r?.name || `رتبة (${r})`}
+                                </span>
+                              );
+                            })
+                          ) : (
+                            <span className="inline-flex items-center text-xs font-semibold px-2.5 py-1 rounded-full border text-zinc-400 bg-zinc-800 border-zinc-700">
+                              بدون دور
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       {/* Phone Number */}
@@ -522,6 +537,7 @@ export const EmployeesManagementPage = ({ isEmbedded = false }) => {
             setEmployees((prev) =>
               prev.map((item) => (item.id === updated.id ? { ...item, ...updated } : item))
             );
+            fetchEmployeesList();
           }}
         />
       )}

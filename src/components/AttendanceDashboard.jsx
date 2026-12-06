@@ -51,7 +51,7 @@ const LockersDashboard = lazy(() => import('./lockers/LockersDashboard'));
 const PackagesDashboard = lazy(() => import('./packages/PackagesDashboard'));
 const TrainersAdminManagement = lazy(() => import('./trainers/TrainersAdminManagement'));
 const KpisManagement = lazy(() => import('./kpis/KpisManagement'));
-const EmployeesManagementPage = lazy(() => import('./employees/EmployeesManagementPage'));
+const StaffDirectoryPage = lazy(() => import('./employees/StaffDirectoryPage'));
 const CurrentlyInGymPage = lazy(() => import('./dashboard/CurrentlyInGymPage'));
 const TodayAttendancesPage = lazy(() => import('./dashboard/TodayAttendancesPage'));
 const OccupiedLockersPage = lazy(() => import('./dashboard/OccupiedLockersPage'));
@@ -1257,7 +1257,7 @@ export const AttendanceDashboard = ({ initialSection }) => {
                 exit={{ opacity: 0, y: -12 }}
                 transition={{ duration: 0.2 }}
               >
-                <EmployeesManagementPage isEmbedded={true} />
+                <StaffDirectoryPage isEmbedded={true} />
               </motion.div>
             )}
 

@@ -20,12 +20,14 @@ import {
   ToggleRight,
   Clock,
   ShieldAlert,
-  ArrowRight
+  ArrowRight,
+  CreditCard
 } from 'lucide-react';
 import { customerService } from '../../services/apiClient';
 import { useToast } from '../../context/ToastContext';
 import CustomerBehaviorNotesTab from './CustomerBehaviorNotesTab';
 import CustomerAttendanceCalendar from './CustomerAttendanceCalendar';
+import CustomerSubscriptionsTab from './CustomerSubscriptionsTab';
 import ToggleSwitch from '../common/ToggleSwitch';
 
 export const CustomerEditModal = ({ isOpen, onClose, customer, onCustomerUpdated }) => {
@@ -281,6 +283,7 @@ export const CustomerEditModal = ({ isOpen, onClose, customer, onCustomerUpdated
                   { key: 'health', label: 'السجل الصحي والإصابات', icon: HeartPulse },
                   { key: 'notes', label: 'ملاحظات السلوك والانضباط', icon: FileText },
                   { key: 'attendance', label: 'تقويم وسجل الحضور الشهري', icon: Calendar },
+                  { key: 'subscriptions', label: 'الاشتراكات', icon: CreditCard },
                 ].map((tab) => {
                   const Icon = tab.icon;
                   const isActive = activeSection === tab.key;
@@ -695,6 +698,21 @@ export const CustomerEditModal = ({ isOpen, onClose, customer, onCustomerUpdated
                 className="py-1"
               >
                 <CustomerAttendanceCalendar
+                  customerId={targetId}
+                  customerName={formData.name}
+                />
+              </motion.div>
+            )}
+
+            {/* 6. SUBSCRIPTIONS TAB */}
+            {activeSection === 'subscriptions' && (
+              <motion.div
+                initial={{ opacity: 0, x: -10 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: 10 }}
+                className="py-1"
+              >
+                <CustomerSubscriptionsTab
                   customerId={targetId}
                   customerName={formData.name}
                 />

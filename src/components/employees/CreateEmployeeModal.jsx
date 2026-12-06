@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   X, 
@@ -15,7 +15,7 @@ import {
   Briefcase,
   AlertCircle
 } from 'lucide-react';
-import { EMPLOYEE_ROLES, createEmployee } from '../../services/employeesService';
+import { getRolesList, getEmployeeRoleInfo, createEmployee } from '../../services/employeesService';
 import { translateServerErrorMessage } from '../../services/apiClient';
 import { useToast } from '../../context/ToastContext';
 import ToggleSwitch from '../common/ToggleSwitch';
@@ -28,18 +28,62 @@ export const CreateEmployeeModal = ({ isOpen, onClose, onSuccess }) => {
     email: '',
     phoneNumber: '',
     salary: '',
-    role: 6, // Default: Reception (6)
+    roleIds: [],
     password: '',
     confirmPassword: '',
     isActive: true,
   });
 
+  const [availableRoles, setAvailableRoles] = useState([]);
+  const [rolesLoading, setRolesLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState({});
 
+  useEffect(() => {
+    if (!isOpen) return;
+    let mounted = true;
+    setRolesLoading(true);
+    getRolesList()
+      .then((list) => {
+        if (!mounted) return;
+        const safeList = Array.isArray(list) ? list : [];
+        setAvailableRoles(safeList);
+        setFormData((prev) => {
+          if (prev.roleIds.length > 0 || safeList.length === 0) return prev;
+          const receptionRole = safeList.find((r) =>
+            String(r?.name || '').toLowerCase().includes('reception')
+          );
+          return { ...prev, roleIds: [Number((receptionRole || safeList[0]).id)] };
+        });
+      })
+      .catch((err) => {
+        console.warn('Failed to fetch /roles/list:', err);
+      })
+      .finally(() => {
+        if (mounted) setRolesLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
+
+  const toggleRoleId = (roleId) => {
+    const idNum = Number(roleId);
+    setFormData((prev) => {
+      const exists = prev.roleIds.includes(idNum);
+      const next = exists
+        ? prev.roleIds.filter((id) => id !== idNum)
+        : [...prev.roleIds, idNum];
+      return { ...prev, roleIds: next };
+    });
+    if (errors.roleIds) {
+      setErrors((prev) => ({ ...prev, roleIds: null }));
+    }
+  };
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -91,6 +135,10 @@ export const CreateEmployeeModal = ({ isOpen, onClose, onSuccess }) => {
       errs.confirmPassword = 'كلمتا المرور غير متطابقتين';
     }
 
+    if (!Array.isArray(formData.roleIds) || formData.roleIds.length === 0) {
+      errs.roleIds = 'يرجى اختيار دور وظيفي واحد على الأقل';
+    }
+
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
@@ -106,7 +154,7 @@ export const CreateEmployeeModal = ({ isOpen, onClose, onSuccess }) => {
         email: formData.email,
         phoneNumber: formData.phoneNumber,
         salary: formData.salary,
-        role: formData.role,
+        roleIds: formData.roleIds,
         password: formData.password,
         confirmPassword: formData.confirmPassword,
         isActive: formData.isActive,
@@ -303,24 +351,47 @@ export const CreateEmployeeModal = ({ isOpen, onClose, onSuccess }) => {
                 )}
               </div>
 
-              {/* Role Dropdown */}
+              {/* Dynamic Roles Multi-Select */}
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-zinc-300 flex items-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
-                  الدور الوظيفي <span className="text-red-400">*</span>
+                  الأدوار الوظيفية <span className="text-red-400">*</span>
                 </label>
-                <select
-                  name="role"
-                  value={formData.role}
-                  onChange={handleChange}
-                  className="w-full px-4 py-2.5 rounded-xl bg-[#141417] border border-white/10 text-sm text-white focus:outline-none focus:border-amber-400/50 cursor-pointer"
-                >
-                  {Object.entries(EMPLOYEE_ROLES).map(([id, info]) => (
-                    <option key={id} value={id} className="bg-[#141417] text-white">
-                      {info.name}
-                    </option>
-                  ))}
-                </select>
+                {rolesLoading ? (
+                  <div className="px-4 py-2.5 rounded-xl bg-[#141417] border border-white/10 text-xs text-zinc-400 flex items-center gap-2">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                    <span>جاري تحميل الأدوار...</span>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2 p-2.5 rounded-xl bg-[#141417] border border-white/10">
+                    {availableRoles.map((roleObj) => {
+                      const isSelected = formData.roleIds.includes(Number(roleObj.id));
+                      const info = getEmployeeRoleInfo(roleObj);
+                      return (
+                        <button
+                          key={roleObj.id}
+                          type="button"
+                          onClick={() => toggleRoleId(roleObj.id)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                            isSelected
+                              ? 'bg-amber-500/20 text-amber-300 border-amber-400 shadow-sm'
+                              : 'bg-zinc-900/80 text-zinc-400 border-zinc-800 hover:text-white hover:border-zinc-700'
+                          }`}
+                        >
+                          {info?.name || roleObj.name}
+                        </button>
+                      );
+                    })}
+                    {availableRoles.length === 0 && (
+                      <span className="text-xs text-zinc-500">لا توجد أدوار متاحة حالياً</span>
+                    )}
+                  </div>
+                )}
+                {errors.roleIds && (
+                  <p className="text-[11px] text-red-400 flex items-center gap-1">
+                    <AlertCircle className="w-3 h-3" /> {errors.roleIds}
+                  </p>
+                )}
               </div>
 
               {/* Salary */}

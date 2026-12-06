@@ -4,17 +4,17 @@ import axios from 'axios';
 /**
  * Trainers Service Module
  * Comprehensive API client for:
- * - Public Trainers showcase: GET /api/Trainers
- * - Create Trainer: POST /api/Trainers
- * - Management Trainers table: GET /api/Trainers/management
- * - Trainer Details: GET /api/Trainers/{id}
- * - Update Trainer: PATCH /api/Trainers/{id}
- * - Current Logged-in Trainer Profile: GET /api/Trainers/me
- * - Trainer's Customers List: GET /api/Trainers/{id}/customers
- * - Submit KPI Evaluations: POST /api/Trainers/{id}/kpi-evaluations
- * - Update KPI Evaluations: PUT /api/Trainers/{id}/kpi-evaluations
- * - Get KPI Evaluations Summary: GET /api/Trainers/{id}/kpi-evaluations
- * - Get Daily KPI Evaluations: GET /api/Trainers/{id}/kpi-evaluations/daily
+ * - Public Trainers showcase: GET /Trainers
+ * - Create Trainer: POST /Trainers
+ * - Management Trainers table: GET /Trainers/management
+ * - Trainer Details: GET /Trainers/{id}
+ * - Update Trainer: PATCH /Trainers/{id} (204 No Content)
+ * - Current Logged-in Trainer Profile: GET /Trainers/me
+ * - Trainer's Customers List: GET /Trainers/{id}/customers
+ * - Submit KPI Evaluations: POST /Trainers/{id}/kpi-evaluations
+ * - Update KPI Evaluations: PUT /Trainers/{id}/kpi-evaluations
+ * - Get KPI Evaluations Summary: GET /Trainers/{id}/kpi-evaluations
+ * - Get Daily KPI Evaluations: GET /Trainers/{id}/kpi-evaluations/daily
  */
 export const trainersService = {
   /**
@@ -27,9 +27,10 @@ export const trainersService = {
     if (pageNumber) query.append('PageNumber', String(pageNumber));
     if (pageSize) query.append('PageSize', String(pageSize));
     if (search && search.trim()) query.append('Search', search.trim());
+    if (sortBy && sortBy.trim()) query.append('SortBy', sortBy.trim());
 
     try {
-      const response = await apiClient.get(`/api/Trainers?${query.toString()}`, { signal });
+      const response = await apiClient.get(`/Trainers?${query.toString()}`, { signal });
       const payload = response.data;
 
       let list = [];
@@ -89,24 +90,30 @@ export const trainersService = {
   },
 
   /**
-   * POST /api/Trainers
+   * POST /Trainers
    * Create a new coach account and profile
-   * @param {{ name: string, email?: string, phoneNumber?: string, password?: string, confirmPassword?: string, salary?: number, yearsOfExperience?: number, isActive?: boolean, isAvailable?: boolean }} data
+   * @param {{ name: string, email?: string, phoneNumber?: string, password?: string, confirmPassword?: string, yearsOfExperience?: number, roleIds?: number[], isActive?: boolean, isAvailable?: boolean }} data
    */
   async createTrainer(data) {
+    const rawRoleIds = Array.isArray(data.roleIds)
+      ? data.roleIds
+      : data.role !== undefined && data.role !== null && data.role !== ''
+        ? [data.role]
+        : [];
+
     const payload = {
       name: String(data.name || '').trim(),
       email: data.email ? String(data.email).trim() : null,
       phoneNumber: data.phoneNumber ? String(data.phoneNumber).trim() : null,
       password: data.password || undefined,
       confirmPassword: data.confirmPassword || data.password || undefined,
-      salary: Number(data.salary) || 0,
       yearsOfExperience: Number(data.yearsOfExperience) || 0,
+      roleIds: rawRoleIds.map((r) => Number(r)).filter((n) => !isNaN(n)),
       isActive: data.isActive !== undefined ? Boolean(data.isActive) : true,
       isAvailable: data.isAvailable !== undefined ? Boolean(data.isAvailable) : true,
     };
 
-    const response = await apiClient.post('/api/Trainers', payload);
+    const response = await apiClient.post('/Trainers', payload);
     return response.data;
   },
 
@@ -140,9 +147,10 @@ export const trainersService = {
     if (pageNumber) query.append('PageNumber', String(pageNumber));
     if (pageSize) query.append('PageSize', String(pageSize));
     if (search && search.trim()) query.append('Search', search.trim());
+    if (sortBy && sortBy.trim()) query.append('SortBy', sortBy.trim());
 
     try {
-      const response = await apiClient.get(`/api/Trainers/management?${query.toString()}`, { signal });
+      const response = await apiClient.get(`/Trainers/management?${query.toString()}`, { signal });
       const payload = response.data;
 
       if (payload && Array.isArray(payload.data)) {
@@ -189,29 +197,31 @@ export const trainersService = {
   },
 
   /**
-   * GET /api/Trainers/{id}
+   * GET /Trainers/{id}
    */
   async getTrainerById(id) {
-    const response = await apiClient.get(`/api/Trainers/${id}`);
+    const response = await apiClient.get(`/Trainers/${id}`);
     return response.data;
   },
 
   /**
-   * PATCH /api/Trainers/{id}
-   * Update trainer info
+   * PATCH /Trainers/{id}
+   * Update trainer info (returns 204 No Content on success)
    * @param {string|number} id
-   * @param {{ name?: string, phoneNumber?: string, yearsOfExperience?: number, salary?: number, isActive?: boolean, isAvailable?: boolean }} data
+   * @param {{ name?: string, phoneNumber?: string, yearsOfExperience?: number, isActive?: boolean, isAvailable?: boolean }} data
    */
   async updateTrainer(id, data) {
     const payload = {};
     if (data.name !== undefined) payload.name = String(data.name).trim();
     if (data.phoneNumber !== undefined) payload.phoneNumber = String(data.phoneNumber).trim();
     if (data.yearsOfExperience !== undefined) payload.yearsOfExperience = Number(data.yearsOfExperience);
-    if (data.salary !== undefined) payload.salary = Number(data.salary);
     if (data.isActive !== undefined) payload.isActive = Boolean(data.isActive);
     if (data.isAvailable !== undefined) payload.isAvailable = Boolean(data.isAvailable);
 
-    const response = await apiClient.patch(`/api/Trainers/${id}`, payload);
+    const response = await apiClient.patch(`/Trainers/${id}`, payload);
+    if (response.status === 204 || !response.data) {
+      return { success: true, id: Number(id), ...payload };
+    }
     return response.data;
   },
 
@@ -243,16 +253,16 @@ export const trainersService = {
   },
 
   /**
-   * GET /api/Trainers/me
+   * GET /Trainers/me
    * Profile of currently logged-in trainer
    */
   async getTrainerMe({ signal } = {}) {
-    const response = await apiClient.get('/api/Trainers/me', { signal });
+    const response = await apiClient.get('/Trainers/me', { signal });
     return response.data;
   },
 
   /**
-   * GET /api/Trainers/{id}/customers
+   * GET /Trainers/{id}/customers
    * Retrieves the assigned/subscribed athletes for this coach
    * @param {string|number} id
    * @param {{ pageNumber?: number, pageSize?: number, search?: string, sortBy?: string, signal?: AbortSignal }} params
@@ -262,8 +272,9 @@ export const trainersService = {
     if (pageNumber) query.append('PageNumber', String(pageNumber));
     if (pageSize) query.append('PageSize', String(pageSize));
     if (search && search.trim()) query.append('Search', search.trim());
+    if (sortBy && sortBy.trim()) query.append('SortBy', sortBy.trim());
 
-    const response = await apiClient.get(`/api/Trainers/${id}/customers?${query.toString()}`, { signal });
+    const response = await apiClient.get(`/Trainers/${id}/customers?${query.toString()}`, { signal });
     const payload = response.data;
 
     if (payload && Array.isArray(payload.data)) {
@@ -302,7 +313,7 @@ export const trainersService = {
   },
 
   /**
-   * POST /api/Trainers/{id}/kpi-evaluations
+   * POST /Trainers/{id}/kpi-evaluations
    * Submit new KPI evaluations for coach
    * @param {string|number} id
    * @param {{ scores: Array<{ kpiId: number, score: number, comment?: string }> }} payload
@@ -318,35 +329,34 @@ export const trainersService = {
         : [],
     };
 
-    const response = await apiClient.post(`/api/Trainers/${id}/kpi-evaluations`, body);
+    const response = await apiClient.post(`/Trainers/${id}/kpi-evaluations`, body);
     return response.data;
   },
 
   /**
-   * PUT /api/Trainers/{id}/kpi-evaluations
-   * Update KPI evaluations for a specific date
+   * PUT /Trainers/{id}/kpi-evaluations
+   * Update existing KPI evaluations by evaluation record ID
    * @param {string|number} id
-   * @param {{ date: string, scores: Array<{ kpiId: number, score: number, comment?: string }> }} payload
+   * @param {{ scores: Array<{ id: number, score: number, comment?: string }> }} payload
    */
   async updateTrainerKpiEvaluations(id, payload) {
     const body = {
-      date: payload.date,
       scores: Array.isArray(payload?.scores)
         ? payload.scores.map((s) => ({
-            kpiId: Number(s.kpiId),
+            id: Number(s.id ?? s.evaluationId ?? s.kpiId),
             score: Number(s.score),
             comment: s.comment ? String(s.comment).trim() : null,
           }))
         : [],
     };
 
-    const response = await apiClient.put(`/api/Trainers/${id}/kpi-evaluations`, body);
+    const response = await apiClient.put(`/Trainers/${id}/kpi-evaluations`, body);
     return response.data;
   },
 
   /**
-   * GET /api/Trainers/{id}/kpi-evaluations
-   * Overall average and KPI average breakdown
+   * GET /Trainers/{id}/kpi-evaluations
+   * Overall average (meta.overallAverage) and KPI average breakdown (data)
    * @param {string|number} id
    * @param {{ from?: string, to?: string, pageNumber?: number, pageSize?: number, search?: string, sortBy?: string, signal?: AbortSignal }} params
    */
@@ -357,13 +367,24 @@ export const trainersService = {
     if (pageNumber) query.append('PageNumber', String(pageNumber));
     if (pageSize) query.append('PageSize', String(pageSize));
     if (search && search.trim()) query.append('Search', search.trim());
+    if (sortBy && sortBy.trim()) query.append('SortBy', sortBy.trim());
 
-    const response = await apiClient.get(`/api/Trainers/${id}/kpi-evaluations?${query.toString()}`, { signal });
-    return response.data;
+    const response = await apiClient.get(`/Trainers/${id}/kpi-evaluations?${query.toString()}`, { signal });
+    const res = response.data;
+    const kpis = Array.isArray(res?.data) ? res.data : (Array.isArray(res?.kpis) ? res.kpis : []);
+    const overallAverage = res?.meta?.overallAverage ?? res?.overallAverage;
+
+    return {
+      ...(res && typeof res === 'object' ? res : {}),
+      data: kpis,
+      kpis,
+      overallAverage,
+      meta: res?.meta || { trainerId: Number(id), overallAverage },
+    };
   },
 
   /**
-   * GET /api/Trainers/{id}/kpi-evaluations/daily
+   * GET /Trainers/{id}/kpi-evaluations/daily
    * Daily evaluations list with scores breakdown per day
    * @param {string|number} id
    * @param {{ date?: string, from?: string, to?: string, pageNumber?: number, pageSize?: number, search?: string, sortBy?: string, signal?: AbortSignal }} params
@@ -376,8 +397,9 @@ export const trainersService = {
     if (pageNumber) query.append('PageNumber', String(pageNumber));
     if (pageSize) query.append('PageSize', String(pageSize));
     if (search && search.trim()) query.append('Search', search.trim());
+    if (sortBy && sortBy.trim()) query.append('SortBy', sortBy.trim());
 
-    const response = await apiClient.get(`/api/Trainers/${id}/kpi-evaluations/daily?${query.toString()}`, { signal });
+    const response = await apiClient.get(`/Trainers/${id}/kpi-evaluations/daily?${query.toString()}`, { signal });
     const payload = response.data;
 
     if (payload && Array.isArray(payload.data)) {

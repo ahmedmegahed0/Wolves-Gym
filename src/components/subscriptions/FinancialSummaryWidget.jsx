@@ -99,15 +99,22 @@ export const FinancialSummaryWidget = ({ isStandalone = false }) => {
       let cardAmt = 0;
       let cardCount = 0;
 
-      if (Array.isArray(res?.paymentMethodsDistribution) || Array.isArray(res?.methods) || Array.isArray(res?.byPaymentMethod)) {
-        const list = res?.paymentMethodsDistribution || res?.methods || res?.byPaymentMethod || [];
-        list.forEach(m => {
+      const methodList =
+        (Array.isArray(res?.paymentMethods) && res.paymentMethods) ||
+        (Array.isArray(res?.paymentMethodsDistribution) && res.paymentMethodsDistribution) ||
+        (Array.isArray(res?.methods) && res.methods) ||
+        (Array.isArray(res?.byPaymentMethod) && res.byPaymentMethod) ||
+        null;
+
+      if (methodList) {
+        methodList.forEach(m => {
           const methodId = Number(m.paymentMethod ?? m.method ?? m.id);
-          const amt = Number(m.amount ?? m.totalAmount ?? m.revenue ?? 0);
-          const cnt = Number(m.count ?? m.subscriptionsCount ?? 0);
+          const amt = Number(m.totalAmount ?? m.amount ?? m.revenue ?? 0);
+          const cnt = Number(m.subscriptionsCount ?? m.count ?? 0);
           if (methodId === 0) { cashAmt = amt; cashCount = cnt; }
           else if (methodId === 1) { walletAmt = amt; walletCount = cnt; }
           else if (methodId === 2) { instaAmt = amt; instaCount = cnt; }
+          else if (methodId === 3 || methodId === 4) { cardAmt += amt; cardCount += cnt; }
           else if (methodId === 3) { cardAmt = amt; cardCount = cnt; }
         });
       } else if (res && typeof res === 'object') {

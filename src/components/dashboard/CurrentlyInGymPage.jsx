@@ -92,7 +92,8 @@ export const CurrentlyInGymPage = ({
         pageSize: 100,
       });
 
-      const list = Array.isArray(res?.data) ? res.data : [];
+      const rawList = res?.data ?? res?.items;
+      const list = Array.isArray(rawList) ? rawList : [];
       setAttendees(list);
     } catch (err) {
       console.error('Failed to load current gym attendees:', err);
