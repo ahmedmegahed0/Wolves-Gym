@@ -362,6 +362,7 @@ export const AttendanceDashboard = ({ initialSection }) => {
       id: Date.now() + Math.random().toString(36).substring(2, 6),
       code: eventData.code,
       lockerId: eventData.lockerId,
+      lockerNumber: eventData.lockerNumber,
       timestamp: eventData.timestamp,
       type: 'check-in',
     };
@@ -369,7 +370,15 @@ export const AttendanceDashboard = ({ initialSection }) => {
 
     setActiveMembers((prev) => {
       const filtered = prev.filter((m) => m.code !== eventData.code);
-      return [{ code: eventData.code, lockerId: eventData.lockerId, checkInTime: eventData.timestamp }, ...filtered];
+      return [
+        {
+          code: eventData.code,
+          lockerId: eventData.lockerId,
+          lockerNumber: eventData.lockerNumber,
+          checkInTime: eventData.timestamp,
+        },
+        ...filtered,
+      ];
     });
 
     setRefreshTrigger((prev) => prev + 1);

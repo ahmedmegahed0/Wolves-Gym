@@ -130,10 +130,10 @@ export const RecentActivityFeed = ({ activities = [], onSelectMember }) => {
                               second: '2-digit',
                             })}
                           </span>
-                          {item.lockerId && (
+                          {(item.lockerNumber || item.lockerId) && (
                             <span className="flex items-center gap-1 text-amber-400/90 font-cairo font-bold">
                               <KeyRound className="w-3 h-3" />
-                              لوكر #{item.lockerId}
+                              لوكر #{item.lockerNumber || item.lockerId}
                             </span>
                           )}
                         </div>

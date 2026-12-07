@@ -35,6 +35,7 @@ import {
 import { useToast } from '../../context/ToastContext';
 import ToggleSwitch from '../common/ToggleSwitch';
 import PackageFormModal from './PackageFormModal';
+import ForbiddenState from '../common/ForbiddenState';
 import useDebounce from '../../hooks/useDebounce';
 
 /**
@@ -50,6 +51,7 @@ export const PackagesAdminManagement = ({ onBackToPublicGrid, isEmbedded = false
   const [trainers, setTrainers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [isForbidden, setIsForbidden] = useState(false);
 
   // Filters state
   const [search, setSearch] = useState('');
@@ -88,6 +90,7 @@ export const PackagesAdminManagement = ({ onBackToPublicGrid, isEmbedded = false
   const fetchPackages = useCallback(async (isManual = false) => {
     if (isManual) setRefreshing(true);
     else setLoading(true);
+    setIsForbidden(false);
 
     try {
       // Build query arguments
@@ -118,7 +121,10 @@ export const PackagesAdminManagement = ({ onBackToPublicGrid, isEmbedded = false
       setTotalCount(res.totalCount || (res.data ? res.data.length : 0));
       setTotalPages(res.totalPages || Math.ceil((res.totalCount || 1) / pageSize) || 1);
     } catch (err) {
-      if (err.isForbidden || err.response?.status === 403) return;
+      if (err.isForbidden || err.response?.status === 403) {
+        setIsForbidden(true);
+        return;
+      }
       console.warn('Failed to fetch management packages:', err);
       toastError('خطأ في التحميل', 'تعذر تحميل باقات الإدارة. برجاء التحقق من الاتصال.');
     } finally {
@@ -421,7 +427,15 @@ export const PackagesAdminManagement = ({ onBackToPublicGrid, isEmbedded = false
                     <td className="px-5 py-4 text-left"><div className="h-7 w-20 bg-zinc-800 rounded-xl mr-auto" /></td>
                   </tr>
                 ))
-              ) : packages.length === 0 ? (
+              ) : isForbidden ? (
+                <tr>
+                  <td colSpan="9" className="p-6">
+                    <ForbiddenState />
+                  </td>
+                </tr>
+              ) : isForbidden ? (
+            <ForbiddenState />
+          ) : packages.length === 0 ? (
                 <tr>
                   <td colSpan="9" className="px-5 py-16 text-center">
                     <div className="w-14 h-14 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center mx-auto mb-3 shadow-gold-glow">
@@ -584,6 +598,8 @@ export const PackagesAdminManagement = ({ onBackToPublicGrid, isEmbedded = false
               <div className="w-8 h-8 rounded-full border-2 border-amber-500/20 border-t-amber-400 animate-spin mx-auto mb-2" />
               جاري تحميل الباقات...
             </div>
+          ) : isForbidden ? (
+            <ForbiddenState />
           ) : packages.length === 0 ? (
             <div className="py-10 text-center text-zinc-500 text-xs">
               {hasActiveFilters ? 'لا توجد باقات تطابق الفلاتر المحددة.' : 'لا توجد باقات حالياً. انقر على "+ إضافة باقة جديدة".'}

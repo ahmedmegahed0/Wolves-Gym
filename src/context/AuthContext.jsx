@@ -86,7 +86,12 @@ export const AuthProvider = ({ children }) => {
     }
 
     // 3. Customer (via profiles.customerId or role) -> /dashboard/customer (or /pending-approval if unapproved)
-    if (profiles.customerId || checkUserRole(targetUser, 'Customer') || fallbackRole === 'Customer') {
+    if (
+      profiles.customerId ||
+      checkUserRole(targetUser, 'Customer') ||
+      checkUserRole(targetUser, 'Member') ||
+      fallbackRole === 'Customer'
+    ) {
       try {
         let approvalStatus = targetUser?.approvalStatus;
         if (approvalStatus === undefined || approvalStatus === null) {

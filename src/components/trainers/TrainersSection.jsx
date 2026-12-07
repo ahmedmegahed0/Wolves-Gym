@@ -21,7 +21,8 @@ import {
 import TrainerCard from './TrainerCard';
 import TrainersAdminManagement from './TrainersAdminManagement';
 import TrainerPackagesModal from './TrainerPackagesModal';
-import { trainerService, getRoleMeta } from '../../services/apiClient';
+import { trainerService, hasRole } from '../../services/apiClient';
+import { hasCapability } from '../../utils/rolePermissions';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import useDebounce from '../../hooks/useDebounce';
@@ -41,13 +42,16 @@ export const TrainersSection = ({
 }) => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const roleMeta = getRoleMeta(user?.role);
-  const canManage = ['SuperAdmin', 'Manager', 'Receptionist', 'Reception'].includes(roleMeta.role);
+  const canManage =
+    hasCapability(user, 'trainers') ||
+    hasRole(user, 'SuperAdmin') ||
+    hasRole(user, 'Admin') ||
+    hasRole(user, 'Manager') ||
+    hasRole(user, 'OperationManager') ||
+    hasRole(user, 'Receptionist') ||
+    hasRole(user, 'Reception');
 
-  const [activeView, setActiveView] = useState(() => {
-    if (canManage) return 'management';
-    return initialView || 'cards';
-  });
+  const activeView = canManage ? 'management' : (initialView || 'cards');
 
   const { error: toastError, success: toastSuccess } = useToast();
 

@@ -97,7 +97,7 @@ export const LockerCard = ({
 
       {/* Locker Big Clean Number */}
       <div className="my-1.5 relative z-10">
-        <div className="text-[10px] text-zinc-500 font-mono">لوكر #{id}</div>
+        <div className="text-[10px] text-zinc-500 font-mono">لوكر #{number}</div>
         <div className="text-xl sm:text-2xl font-black font-mono tracking-tight text-white group-hover:text-amber-300 transition-colors mt-0.5">
           #{number}
         </div>

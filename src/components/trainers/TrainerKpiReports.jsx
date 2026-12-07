@@ -438,7 +438,7 @@ export const TrainerKpiReports = ({
                     </svg>
                     <div className="absolute inset-0 flex flex-col items-center justify-center font-mono">
                       <span className={`text-2xl font-black leading-none ${hasEvaluations ? 'text-amber-400' : 'text-zinc-400'}`}>
-                        {hasEvaluations ? overallAvg : '0.0'}
+                        {hasEvaluations ? overallAvg : '—'}
                       </span>
                       <span className="text-[10px] text-zinc-500 mt-1">من 5.0</span>
                     </div>
@@ -507,10 +507,14 @@ export const TrainerKpiReports = ({
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {kpiItems.map((item) => {
-                const avg = Number(item.averageScore || 0).toFixed(1);
-                const count = item.evaluationCount || 0;
-                const percentage = Math.min(100, Math.max(0, (Number(avg) / 5) * 100));
-                const itemTier = getScoreTier(avg);
+                const hasScore = item.averageScore !== undefined && item.averageScore !== null;
+                const avg = hasScore ? Number(item.averageScore).toFixed(1) : '—';
+                const count =
+                  item.evaluationCount !== undefined && item.evaluationCount !== null
+                    ? item.evaluationCount
+                    : '—';
+                const percentage = hasScore ? Math.min(100, Math.max(0, (Number(avg) / 5) * 100)) : 0;
+                const itemTier = getScoreTier(hasScore ? avg : 0);
                 const KpiIcon = getKpiIcon(item.name);
 
                 return (
@@ -525,7 +529,7 @@ export const TrainerKpiReports = ({
                         </div>
                         <div>
                           <h6 className="text-sm font-black text-white group-hover:text-amber-300 transition-colors">
-                            {item.name}
+                            {item.name || '—'}
                           </h6>
                           <span className="text-[11px] text-zinc-500 font-mono block mt-0.5">
                             عدد مرات التقييم: {count}

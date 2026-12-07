@@ -21,10 +21,19 @@ export const rolesService = {
     const url = `/roles/list${qs ? `?${qs}` : ''}`;
     const response = await apiClient.get(url, { signal });
     const data = response.data;
-    if (Array.isArray(data)) return data;
-    if (Array.isArray(data?.data)) return data.data;
-    if (Array.isArray(data?.items)) return data.items;
-    return [];
+    const list = Array.isArray(data)
+      ? data
+      : Array.isArray(data?.data)
+        ? data.data
+        : Array.isArray(data?.items)
+          ? data.items
+          : [];
+    if (list.length > 0) {
+      try {
+        localStorage.setItem('gym_roles_cache', JSON.stringify(list));
+      } catch {}
+    }
+    return list;
   },
 };
 

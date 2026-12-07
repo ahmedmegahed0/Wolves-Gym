@@ -167,9 +167,9 @@ export const CheckOutForm = ({ onCheckOutSuccess, recentActiveMembers = [] }) =>
                         }`}
                       >
                         <span className="font-bold">{m.code}</span>
-                        {m.lockerId && (
+                        {(m.lockerNumber || m.lockerId) && (
                           <span className="text-[10px] text-amber-400/80 bg-black/40 px-1 rounded">
-                            #{m.lockerId}
+                            #{m.lockerNumber || m.lockerId}
                           </span>
                         )}
                       </button>

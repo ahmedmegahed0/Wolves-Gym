@@ -163,6 +163,10 @@ export const customersService = {
       ? String(descriptionOrData.description || descriptionOrData.Description || '').trim() 
       : String(descriptionOrData || '').trim();
 
+    if (!description) {
+      throw new Error('وصف الملاحظة مطلوب');
+    }
+
     const payload = { description };
     const response = await apiClient.post(`/customers/${cleanId}/behavior-notes`, payload);
     return response.data;

@@ -105,6 +105,7 @@ export const normalizeRole = (roleStr = '') => {
   if (r === '6' || r === 'receptionist' || r === 'reception') return 'Receptionist';
   if (r === '1' || r === 'trainer' || r === 'coach') return 'Trainer';
   if (r === 'gator' || r === 'gate' || r === 'gatekeeper') return 'Gator';
+  if (r === 'customer' || r === 'member' || r === '4') return 'Customer';
   return 'Customer';
 };
 
@@ -987,6 +988,19 @@ export const authService = {
       const fallbackUser = extractUserFromToken(accessToken, payload.email);
       if (data?.user?.name) fallbackUser.name = data.user.name;
       if (data?.user?.id) fallbackUser.id = data.user.id;
+      if (data?.user?.userType !== undefined) fallbackUser.userType = data.user.userType;
+      if (Array.isArray(data?.roles) && data.roles.length > 0) {
+        fallbackUser.roles = data.roles.map((r) =>
+          typeof r === 'string' ? { id: null, name: r } : { id: r?.id ?? null, name: r?.name ?? '' }
+        );
+        const firstRoleName = typeof data.roles[0] === 'string' ? data.roles[0] : data.roles[0]?.name;
+        if (firstRoleName) fallbackUser.role = normalizeRole(firstRoleName);
+      }
+      if (Array.isArray(data?.permissions) && data.permissions.length > 0) {
+        fallbackUser.permissions = Array.from(
+          new Set([...(fallbackUser.permissions || []), ...extractPermissionsFromObject(data)])
+        );
+      }
       if (data?.user?.role) fallbackUser.role = normalizeRole(data.user.role);
 
       setAuthTokens({
@@ -1366,7 +1380,11 @@ export const customerService = {
       ? String(descriptionOrData.description || descriptionOrData.Description || '').trim() 
       : String(descriptionOrData || '').trim();
 
-    const payload = { description, Description: description };
+    if (!description) {
+      throw new Error('وصف الملاحظة مطلوب');
+    }
+
+    const payload = { description };
     const response = await apiClient.post(`/customers/${cleanId}/behavior-notes`, payload);
     return response.data;
   },
@@ -2020,8 +2038,8 @@ export const trainerService = {
           specialty: t.specialty || (exp >= 5 ? 'إعداد بدني وقوة ولياقة شاملة' : 'كمال أجسام وتدريب وظيفي'),
           badge: t.badge || (exp >= 5 ? 'كابتن أول معتمد' : 'كابتن معتمد'),
           bio: t.bio || `مدرب معتمد بصالة WOLVES بخبرة ${exp} سنوات في إعداد البرامج التدريبية ومتابعة المتدربين.`,
-          rating: t.rating || 5.0,
-          clientsCount: t.clientsCount || null,
+          rating: t.rating ?? null,
+          clientsCount: t.clientsCount ?? null,
         };
       });
 
@@ -2124,16 +2142,15 @@ export const trainerService = {
 
   /**
    * PATCH /api/Trainers/{id}
-   * Body: { name, phoneNumber, yearsOfExperience, salary, isActive }
+   * Body: { name, phoneNumber, yearsOfExperience, isActive, isAvailable }
    */
-  async updateTrainer(id, { name, phoneNumber, yearsOfExperience, salary, isActive }) {
-    const payload = {
-      name: String(name || '').trim(),
-      phoneNumber: String(phoneNumber || '').trim(),
-      yearsOfExperience: Number(yearsOfExperience) || 0,
-      salary: Number(salary) || 0,
-      isActive: Boolean(isActive),
-    };
+  async updateTrainer(id, { name, phoneNumber, yearsOfExperience, isActive, isAvailable }) {
+    const payload = {};
+    if (name !== undefined) payload.name = String(name).trim();
+    if (phoneNumber !== undefined) payload.phoneNumber = String(phoneNumber).trim();
+    if (yearsOfExperience !== undefined) payload.yearsOfExperience = Number(yearsOfExperience) || 0;
+    if (isActive !== undefined) payload.isActive = Boolean(isActive);
+    if (isAvailable !== undefined) payload.isAvailable = Boolean(isAvailable);
 
     const response = await apiClient.patch(`/Trainers/${id}`, payload);
     return response.data;

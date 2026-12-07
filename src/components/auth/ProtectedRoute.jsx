@@ -55,8 +55,8 @@ export const ProtectedRoute = ({ children, allowedRoles }) => {
       }
 
       // 2. Customer attempted unauthorized route
-      if (hasRole(user, 'Customer') || currentRole === 'Customer') {
-        return <Navigate to="/" replace />;
+      if (hasRole(user, 'Customer') || hasRole(user, 'Member') || currentRole === 'Customer') {
+        return <Navigate to="/dashboard/customer" replace />;
       }
 
       // 3. Trainer attempted unauthorized route

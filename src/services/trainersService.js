@@ -51,8 +51,8 @@ export const trainersService = {
           specialty: t.specialty || (exp >= 5 ? 'إعداد بدني وقوة ولياقة شاملة' : 'كمال أجسام وتدريب وظيفي'),
           badge: t.badge || (exp >= 5 ? 'كابتن أول معتمد' : 'كابتن معتمد'),
           bio: t.bio || `مدرب معتمد بصالة WOLVES بخبرة ${exp} سنوات في إعداد البرامج التدريبية ومتابعة المتدربين.`,
-          rating: t.rating || 5.0,
-          clientsCount: t.clientsCount || null,
+          rating: t.rating ?? null,
+          clientsCount: t.clientsCount ?? null,
         };
       });
 

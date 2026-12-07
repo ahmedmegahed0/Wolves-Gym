@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   UserPlus, 
@@ -17,17 +17,21 @@ import {
   CalendarCheck,
   UserCheck
 } from 'lucide-react';
-import { trainersService } from '../../services/trainersService';
+import { usersService } from '../../services/usersService';
+import { rolesService } from '../../services/rolesService';
 import { translateServerErrorMessage } from '../../services/apiClient';
+import { hasCapability } from '../../utils/rolePermissions';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import ToggleSwitch from '../common/ToggleSwitch';
 
 /**
  * CreateTrainerModal Component
- * Allows Management/SuperAdmin to create a new trainer account (POST /api/Trainers)
- * Body: { name, email, phoneNumber, password, confirmPassword, salary, yearsOfExperience, isActive, isAvailable }
+ * Allows Management/SuperAdmin to create a new trainer account + employee + trainer profile via POST /api/Users/staff
+ * Body: { name, email, phoneNumber, password, confirmPassword, isActive, roleIds, employee: { salary }, trainer: { yearsOfExperience, isActive, isAvailable } }
  */
 export const CreateTrainerModal = ({ isOpen, onClose, onSuccess }) => {
+  const { user } = useAuth();
   const { success: toastSuccess, error: toastError } = useToast();
 
   const [formData, setFormData] = useState({
@@ -42,8 +46,62 @@ export const CreateTrainerModal = ({ isOpen, onClose, onSuccess }) => {
     isAvailable: true,
   });
 
+  const [trainerRole, setTrainerRole] = useState(null); // { id, name, source: 'api' | 'fallback' }
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
+
+  // Resolve Trainer role id from GET /roles/list at dialog open (or fallback if 403)
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const findTrainerRole = (list) =>
+      Array.isArray(list)
+        ? list.find((r) => {
+            const n = String(r?.name || '').toLowerCase();
+            return n === 'trainer' || n.includes('trainer') || n.includes('coach');
+          })
+        : null;
+
+    const applyFallbackRole = () => {
+      let cached = [];
+      try {
+        cached = JSON.parse(localStorage.getItem('gym_roles_cache') || '[]');
+      } catch {}
+      const fromCache = findTrainerRole(cached);
+      if (fromCache) {
+        setTrainerRole({ id: Number(fromCache.id), name: fromCache.name, source: 'fallback' });
+        return;
+      }
+      const fromSession = findTrainerRole(user?.roles);
+      if (fromSession && fromSession.id) {
+        setTrainerRole({ id: Number(fromSession.id), name: fromSession.name, source: 'fallback' });
+        return;
+      }
+      setTrainerRole({ id: 1, name: 'Trainer', source: 'fallback' });
+    };
+
+    if (!hasCapability(user, 'rolesManagement')) {
+      applyFallbackRole();
+      return;
+    }
+
+    const controller = new AbortController();
+    rolesService
+      .getRolesList({}, { signal: controller.signal })
+      .then((list) => {
+        const found = findTrainerRole(list);
+        if (found) {
+          setTrainerRole({ id: Number(found.id), name: found.name, source: 'api' });
+        } else {
+          applyFallbackRole();
+        }
+      })
+      .catch(() => {
+        applyFallbackRole();
+      });
+
+    return () => controller.abort();
+  }, [isOpen, user]);
 
   if (!isOpen) return null;
 
@@ -57,17 +115,21 @@ export const CreateTrainerModal = ({ isOpen, onClose, onSuccess }) => {
       errs.name = 'الاسم يجب أن يحتوي على حروف ومسافات فقط (بدون أرقام أو رموز)';
     }
 
+    if (!formData.email.trim()) {
+      errs.email = 'البريد الإلكتروني مطلوب لإنشاء حساب الكابتن';
+    }
     if (!formData.phoneNumber.trim()) {
       errs.phoneNumber = 'رقم الهاتف مطلوب';
     }
-    if (formData.password && formData.password.length < 8) {
-      errs.password = 'كلمة المرور يجب أن لا تقل عن 8 أحرف';
+    if (!formData.password || formData.password.length < 8) {
+      errs.password = 'كلمة المرور مطلوبة ويجب أن لا تقل عن 8 أحرف';
     }
-    if (formData.password && formData.password !== formData.confirmPassword) {
+    if (formData.password !== formData.confirmPassword) {
       errs.confirmPassword = 'كلمتا المرور غير متطابقتين';
     }
-    if (Number(formData.salary) < 0) {
-      errs.salary = 'الراتب يجب أن يكون رقماً موجباً';
+    const sal = Number(formData.salary);
+    if (!formData.salary || isNaN(sal) || sal <= 0) {
+      errs.salary = 'الراتب يجب أن يكون رقماً موجباً أكبر من صفر';
     }
     if (Number(formData.yearsOfExperience) < 0) {
       errs.yearsOfExperience = 'سنوات الخبرة يجب أن تكون رقماً موجباً';
@@ -84,12 +146,39 @@ export const CreateTrainerModal = ({ isOpen, onClose, onSuccess }) => {
     setLoading(true);
 
     try {
-      await trainersService.createTrainer(formData);
+      const payload = {
+        name: formData.name.trim(),
+        email: formData.email.trim().toLowerCase(),
+        phoneNumber: formData.phoneNumber.trim(),
+        password: formData.password,
+        confirmPassword: formData.confirmPassword,
+        isActive: Boolean(formData.isActive),
+        roleIds: trainerRole?.id ? [Number(trainerRole.id)] : [],
+        employee: {
+          salary: Number(formData.salary),
+        },
+        trainer: {
+          yearsOfExperience: Number(formData.yearsOfExperience) || 0,
+          isActive: Boolean(formData.isActive),
+          isAvailable: Boolean(formData.isAvailable),
+        },
+      };
+
+      const res = await usersService.createStaffUser(payload);
+
+      if (!res || !res.trainerId) {
+        toastError(
+          'فشل إضافة الكابتن',
+          'لم يتم إنشاء ملف الكابتن (trainerId غير موجود في استجابة السيرفر).'
+        );
+        return;
+      }
+
       toastSuccess(
         'تمت إضافة الكابتن بنجاح',
-        `تم تسجيل الكابتن (${formData.name}) في كتيبة مدربي WOLVES.`
+        `تم إنشاء حساب الكابتن (${formData.name}) وملفه الوظيفي براتب ${Number(formData.salary).toLocaleString('ar-EG')} ج.م.`
       );
-      if (onSuccess) onSuccess();
+      if (onSuccess) onSuccess(res);
       onClose();
     } catch (err) {
       console.error('Create trainer error:', err);
@@ -103,8 +192,8 @@ export const CreateTrainerModal = ({ isOpen, onClose, onSuccess }) => {
           const list = Object.values(data.errors).flat().map(translateServerErrorMessage);
           errorMsg = list.join(' • ');
         }
-      } else if (data?.detail || data?.title) {
-        errorMsg = translateServerErrorMessage(data.detail || data.title);
+      } else if (data?.detail || data?.title || data?.message) {
+        errorMsg = translateServerErrorMessage(data.detail || data.message || data.title);
       } else if (typeof data === 'string') {
         errorMsg = translateServerErrorMessage(data);
       }
@@ -298,8 +387,22 @@ export const CreateTrainerModal = ({ isOpen, onClose, onSuccess }) => {
                     ج.م
                   </span>
                 </div>
+                {errors.salary && <p className="mt-1 text-xs text-rose-400">{errors.salary}</p>}
               </div>
             </div>
+
+            {trainerRole && (
+              <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-zinc-900/70 border border-zinc-800 text-[11px] text-zinc-400">
+                <span className="flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
+                  <span>الدور الوظيفي المحدد تلقائياً:</span>
+                </span>
+                <span className="font-bold text-amber-300 font-mono">
+                  {trainerRole.name} (#{trainerRole.id})
+                  {trainerRole.source === 'fallback' && ' — افتراضي الجلسة'}
+                </span>
+              </div>
+            )}
 
             {/* Account & Booking Status Switches (isActive vs isAvailable) */}
             <div className="space-y-3 pt-1">

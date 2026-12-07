@@ -178,6 +178,7 @@ export const usersService = {
       trainer: data.trainer
         ? {
             yearsOfExperience: Number(data.trainer.yearsOfExperience) || 0,
+            isActive: data.trainer.isActive !== undefined ? Boolean(data.trainer.isActive) : true,
             isAvailable: data.trainer.isAvailable !== undefined ? Boolean(data.trainer.isAvailable) : true,
           }
         : null,

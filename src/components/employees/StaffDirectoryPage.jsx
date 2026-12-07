@@ -26,6 +26,7 @@ import { useAuth } from '../../context/AuthContext';
 import useDebounce from '../../hooks/useDebounce';
 import AddStaffModal from './AddStaffModal';
 import StaffDetailsView from './StaffDetailsView';
+import ForbiddenState from '../common/ForbiddenState';
 
 export const StaffDirectoryPage = ({ isEmbedded = false, initialTab = 'all' }) => {
   const { error: toastError } = useToast();
@@ -59,6 +60,7 @@ export const StaffDirectoryPage = ({ isEmbedded = false, initialTab = 'all' }) =
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [isForbidden, setIsForbidden] = useState(false);
 
   // Contextual Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -108,13 +110,24 @@ export const StaffDirectoryPage = ({ isEmbedded = false, initialTab = 'all' }) =
           ? (trnRes.value?.data ?? trnRes.value?.items ?? [])
           : [];
 
-      const adminOnlyCount = allStaff.filter(
-        (u) => !u.employeeProfile && !u.trainerProfile
-      ).length;
+      const adminOnlyCount =
+        canReadUsers && staffRes.status === 'fulfilled' && staffRes.value
+          ? allStaff.filter((u) => !u.employeeProfile && !u.trainerProfile).length
+          : null;
+
+      const empTotalCount =
+        empRes.status === 'fulfilled' && empRes.value
+          ? (empRes.value?.totalCount ?? allEmp.length)
+          : 0;
+
+      const allTotalCount =
+        canReadUsers && staffRes.status === 'fulfilled' && staffRes.value
+          ? (staffRes.value?.totalCount ?? allStaff.length)
+          : empTotalCount;
 
       setTabCounts({
-        all: staffRes.status === 'fulfilled' && staffRes.value ? (staffRes.value?.totalCount ?? allStaff.length) : 0,
-        employees: empRes.status === 'fulfilled' && empRes.value ? (empRes.value?.totalCount ?? allEmp.length) : 0,
+        all: allTotalCount,
+        employees: empTotalCount,
         trainers: trnRes.status === 'fulfilled' && trnRes.value ? (trnRes.value?.totalCount ?? allTrn.length) : 0,
         adminOnly: adminOnlyCount,
       });
@@ -128,12 +141,14 @@ export const StaffDirectoryPage = ({ isEmbedded = false, initialTab = 'all' }) =
     async (isManual = false, signal = null) => {
       if (isManual) setRefreshing(true);
       else setLoading(true);
+      setIsForbidden(false);
 
       try {
-        if (activeTab === 'employees') {
+        if (activeTab === 'employees' || (activeTab === 'all' && !canReadUsers)) {
           if (!canReadEmployees) {
             setEmployeesList([]);
             setTotalCount(0);
+            setIsForbidden(true);
             return;
           }
           const res = await getEmployees({
@@ -143,13 +158,20 @@ export const StaffDirectoryPage = ({ isEmbedded = false, initialTab = 'all' }) =
             IsActive: statusFilter !== 'all' ? statusFilter === 'true' : undefined,
           });
           const rows = Array.isArray(res) ? res : (res?.data ?? res?.items ?? []);
+          const resolvedTotal = res?.totalCount ?? rows.length;
           setEmployeesList(rows);
-          setTotalCount(res?.totalCount ?? rows.length);
-          setTotalPages(1);
+          setTotalCount(resolvedTotal);
+          setTotalPages(res?.totalPages || 1);
+          setTabCounts((prev) => ({
+            ...prev,
+            employees: resolvedTotal,
+            ...(activeTab === 'all' ? { all: resolvedTotal } : {}),
+          }));
         } else if (activeTab === 'trainers') {
           if (!canReadTrainers) {
             setTrainersList([]);
             setTotalCount(0);
+            setIsForbidden(true);
             return;
           }
           const res = await trainersService.getTrainersManagement({
@@ -168,6 +190,7 @@ export const StaffDirectoryPage = ({ isEmbedded = false, initialTab = 'all' }) =
           if (!canReadUsers) {
             setStaffList([]);
             setTotalCount(0);
+            setIsForbidden(true);
             return;
           }
           const res = await usersService.getStaffUsers(
@@ -187,7 +210,10 @@ export const StaffDirectoryPage = ({ isEmbedded = false, initialTab = 'all' }) =
         }
       } catch (err) {
         if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') return;
-        if (err.isForbidden || err.response?.status === 403) return;
+        if (err.isForbidden || err.response?.status === 403) {
+          setIsForbidden(true);
+          return;
+        }
         console.error('Failed to load staff data:', err);
         toastError('خطأ في التحميل', err.friendlyMessage || 'تعذر جلب بيانات فريق العمل.');
       } finally {
@@ -236,7 +262,7 @@ export const StaffDirectoryPage = ({ isEmbedded = false, initialTab = 'all' }) =
     if (activeTab === 'admin-only') {
       return staffList.filter((u) => !u.employeeProfile && !u.trainerProfile);
     }
-    if (activeTab === 'employees') {
+    if (activeTab === 'employees' || (activeTab === 'all' && !canReadUsers)) {
       if (minSalary === '' || isNaN(Number(minSalary))) return employeesList;
       return employeesList.filter((e) => Number(e.salary || 0) >= Number(minSalary));
     }
@@ -350,6 +376,37 @@ export const StaffDirectoryPage = ({ isEmbedded = false, initialTab = 'all' }) =
     }
 
     // Default: 'all'
+    if (!canReadUsers) {
+      const totalEmp = tabCounts.all || employeesList.length;
+      const totalSalaries = employeesList.reduce((sum, e) => sum + Number(e.salary || 0), 0);
+      return [
+        {
+          label: 'إجمالي الفريق (الموظفون)',
+          value: totalEmp,
+          icon: Users,
+          accent: 'text-amber-400 bg-amber-500/10 border-amber-500/20',
+        },
+        {
+          label: 'حسابات الداشبورد',
+          value: 'غير مصرح',
+          icon: ShieldCheck,
+          accent: 'text-rose-400 bg-rose-500/10 border-rose-500/20',
+        },
+        {
+          label: 'موظفون براتب',
+          value: totalEmp,
+          icon: Briefcase,
+          accent: 'text-amber-400 bg-amber-500/10 border-amber-500/20',
+        },
+        {
+          label: 'إجمالي الرواتب',
+          value: `${totalSalaries.toLocaleString()} ج.م`,
+          icon: DollarSign,
+          accent: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
+        },
+      ];
+    }
+
     const adminOnlyCount = staffList.filter((u) => !u.employeeProfile && !u.trainerProfile).length;
     const salariedCount = staffList.filter((u) => Boolean(u.employeeProfile)).length;
     const activeTrainersCount = staffList.filter((u) => Boolean(u.trainerProfile) && u.isActive).length;
@@ -362,7 +419,7 @@ export const StaffDirectoryPage = ({ isEmbedded = false, initialTab = 'all' }) =
       },
       {
         label: 'إداريون بدون راتب',
-        value: tabCounts.adminOnly || adminOnlyCount,
+        value: tabCounts.adminOnly ?? adminOnlyCount,
         icon: ShieldCheck,
         accent: 'text-purple-400 bg-purple-500/10 border-purple-500/20',
       },
@@ -656,7 +713,7 @@ export const StaffDirectoryPage = ({ isEmbedded = false, initialTab = 'all' }) =
         <div className="overflow-x-auto gold-scrollbar">
           <table className="w-full text-right text-xs text-zinc-300">
             <thead className="bg-[#16161a] text-zinc-400 font-bold border-b border-zinc-800">
-              {activeTab === 'employees' ? (
+              {activeTab === 'employees' || (activeTab === 'all' && !canReadUsers) ? (
                 <tr>
                   <th className="py-3.5 px-5">الموظف</th>
                   <th className="py-3.5 px-5">الأدوار</th>
@@ -694,6 +751,12 @@ export const StaffDirectoryPage = ({ isEmbedded = false, initialTab = 'all' }) =
                     <span>جاري تحميل البيانات...</span>
                   </td>
                 </tr>
+              ) : isForbidden ? (
+                <tr>
+                  <td colSpan="6" className="p-6">
+                    <ForbiddenState />
+                  </td>
+                </tr>
               ) : filteredRows.length === 0 ? (
                 <tr>
                   <td colSpan="6" className="py-12 text-center text-zinc-500">
@@ -704,7 +767,7 @@ export const StaffDirectoryPage = ({ isEmbedded = false, initialTab = 'all' }) =
                 filteredRows.map((row) => {
                   const roles = Array.isArray(row.roles) ? row.roles : [];
 
-                  if (activeTab === 'employees') {
+                  if (activeTab === 'employees' || (activeTab === 'all' && !canReadUsers)) {
                     return (
                       <tr key={row.id} className="hover:bg-white/[0.02] transition-colors">
                         <td className="py-4 px-5">

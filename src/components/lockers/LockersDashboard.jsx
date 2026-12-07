@@ -28,6 +28,7 @@ import wolfLogo from '../../assets/logo.png';
 import LockerCard from './LockerCard';
 import AddLockerModal from './AddLockerModal';
 import EditLockerModal from './EditLockerModal';
+import ForbiddenState from '../common/ForbiddenState';
 import { lockerService, getRoleMeta } from '../../services/apiClient';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -78,6 +79,7 @@ export const LockersDashboard = ({ isEmbedded = false, onNavigateBack }) => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
+  const [isForbidden, setIsForbidden] = useState(false);
 
   // Filter & Search states
   // 'all' | 'active' | 'inactive'
@@ -100,13 +102,17 @@ export const LockersDashboard = ({ isEmbedded = false, onNavigateBack }) => {
       setLoading(true);
     }
     setError(null);
+    setIsForbidden(false);
 
     try {
       // Call GET /api/Lockers without filter to get full matrix and compute metrics locally
       const data = await lockerService.getLockers();
       setLockers(data);
     } catch (err) {
-      if (err.isForbidden || err.response?.status === 403) return;
+      if (err.isForbidden || err.response?.status === 403) {
+        setIsForbidden(true);
+        return;
+      }
       console.error('Error fetching lockers:', err);
       const msg = err.friendlyMessage || 'تعذر تحميل بيانات اللوكرات من السيرفر. يرجى المحاولة لاحقاً.';
       setError(msg);
@@ -523,6 +529,8 @@ export const LockersDashboard = ({ isEmbedded = false, onNavigateBack }) => {
                 جاري تحميل شبكة وتوزيع اللوكرات من السيرفر...
               </p>
             </div>
+          ) : isForbidden ? (
+            <ForbiddenState />
           ) : filteredLockers.length > 0 ? (
             <motion.div 
               layout

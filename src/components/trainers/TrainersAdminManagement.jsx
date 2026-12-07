@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Users, 
@@ -29,6 +30,7 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import trainersService, { trainerService } from '../../services/trainersService';
+import { getEmployees } from '../../services/employeesService';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import useDebounce from '../../hooks/useDebounce';
@@ -41,7 +43,7 @@ import TrainerKpiReports from './TrainerKpiReports';
 /**
  * EditTrainerModal Component
  * Handles updating coach data via PATCH /api/Trainers/{id}
- * Body: { name, phoneNumber, yearsOfExperience, salary, isActive }
+ * Body: { name, phoneNumber, yearsOfExperience, isActive, isAvailable }
  */
 export const EditTrainerModal = ({ isOpen, onClose, trainer, onSuccess }) => {
   const { success: toastSuccess, error: toastError } = useToast();
@@ -50,7 +52,6 @@ export const EditTrainerModal = ({ isOpen, onClose, trainer, onSuccess }) => {
     name: '',
     phoneNumber: '',
     yearsOfExperience: 1,
-    salary: 0,
     isActive: true,
     isAvailable: true,
   });
@@ -64,7 +65,6 @@ export const EditTrainerModal = ({ isOpen, onClose, trainer, onSuccess }) => {
         name: trainer.name || '',
         phoneNumber: trainer.phoneNumber || '',
         yearsOfExperience: trainer.yearsOfExperience !== undefined ? Number(trainer.yearsOfExperience) : 1,
-        salary: trainer.salary !== undefined ? Number(trainer.salary) : 0,
         isActive: Boolean(trainer.isActive ?? trainer.isTrainerActive ?? true),
         isAvailable: Boolean(trainer.isAvailable ?? true),
       });
@@ -84,10 +84,6 @@ export const EditTrainerModal = ({ isOpen, onClose, trainer, onSuccess }) => {
     if (isNaN(exp) || exp < 0) {
       errs.yearsOfExperience = 'سنوات الخبرة يجب أن تكون 0 أو أكثر';
     }
-    const sal = Number(formData.salary);
-    if (isNaN(sal) || sal < 0) {
-      errs.salary = 'الراتب يجب أن يكون 0 أو أكثر';
-    }
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
@@ -103,7 +99,6 @@ export const EditTrainerModal = ({ isOpen, onClose, trainer, onSuccess }) => {
         name: formData.name.trim(),
         phoneNumber: formData.phoneNumber.trim(),
         yearsOfExperience: Number(formData.yearsOfExperience),
-        salary: Number(formData.salary),
         isActive: Boolean(formData.isActive),
         isAvailable: Boolean(formData.isAvailable),
       };
@@ -226,27 +221,28 @@ export const EditTrainerModal = ({ isOpen, onClose, trainer, onSuccess }) => {
                 )}
               </div>
 
-              {/* Salary */}
+              {/* Read-only Salary (managed via Employees screen) */}
               <div>
-                <label className="block text-xs font-bold text-zinc-300 mb-1.5">
-                  الراتب الشهري (جنيه مصري) <span className="text-amber-400">*</span>
-                </label>
-                <div className="relative">
-                  <input
-                    type="number"
-                    min="0"
-                    step="100"
-                    value={formData.salary}
-                    onChange={(e) => setFormData({ ...formData, salary: e.target.value })}
-                    className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white font-mono focus:outline-none focus:border-amber-500/60"
-                  />
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-amber-400 font-cairo">
-                    ج.م
-                  </span>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-bold text-zinc-300">
+                    الراتب الشهري
+                  </label>
+                  <Link
+                    to="/dashboard/employees"
+                    onClick={onClose}
+                    className="text-[11px] font-bold text-amber-400 hover:text-amber-300 underline underline-offset-2"
+                  >
+                    تعديل من شاشة الموظفين
+                  </Link>
                 </div>
-                {errors.salary && (
-                  <p className="mt-1 text-xs text-rose-400 font-semibold">{errors.salary}</p>
-                )}
+                <div className="w-full px-4 py-2.5 rounded-xl bg-zinc-900/60 border border-zinc-800/80 text-sm text-amber-300 font-mono font-bold flex items-center justify-between">
+                  <span>
+                    {trainer?.salary !== null && trainer?.salary !== undefined
+                      ? `${Number(trainer.salary).toLocaleString('ar-EG')} ج.م`
+                      : '—'}
+                  </span>
+                  <span className="text-[10px] font-cairo text-zinc-500 font-normal">للقراءة فقط</span>
+                </div>
               </div>
             </div>
 
@@ -412,16 +408,52 @@ export const TrainersAdminManagement = ({ onSwitchToCards = null }) => {
       if (isAvailableFilter === 'true') availableParam = true;
       else if (isAvailableFilter === 'false') availableParam = false;
 
-      const res = await trainersService.getTrainersManagement({
-        isActive: activeParam,
-        isAvailable: availableParam,
-        pageNumber,
-        pageSize,
-        search: debouncedSearch.trim(),
+      const [trainersRes, employeesRes] = await Promise.allSettled([
+        trainersService.getTrainersManagement({
+          isActive: activeParam,
+          isAvailable: availableParam,
+          pageNumber,
+          pageSize,
+          search: debouncedSearch.trim(),
+        }),
+        getEmployees({ PageNumber: 1, PageSize: 200 }),
+      ]);
+
+      if (trainersRes.status !== 'fulfilled') {
+        throw trainersRes.reason;
+      }
+
+      const res = trainersRes.value;
+      const empRows =
+        employeesRes.status === 'fulfilled'
+          ? (employeesRes.value?.data ?? employeesRes.value?.items ?? [])
+          : [];
+
+      const salaryByUserId = new Map();
+      if (Array.isArray(empRows)) {
+        empRows.forEach((emp) => {
+          if (emp?.userId !== undefined && emp?.userId !== null) {
+            salaryByUserId.set(String(emp.userId), emp);
+          }
+        });
+      }
+
+      const joinedTrainers = (res.data || []).map((t) => {
+        const matchedEmp =
+          t?.userId !== undefined && t?.userId !== null
+            ? salaryByUserId.get(String(t.userId))
+            : null;
+        return {
+          ...t,
+          salary:
+            matchedEmp && matchedEmp.salary !== undefined && matchedEmp.salary !== null
+              ? Number(matchedEmp.salary)
+              : null,
+        };
       });
 
-      setTrainers(res.data || []);
-      setTotalCount(res.totalCount || (res.data ? res.data.length : 0));
+      setTrainers(joinedTrainers);
+      setTotalCount(res.totalCount || joinedTrainers.length);
       setTotalPages(res.totalPages || Math.ceil((res.totalCount || 1) / pageSize) || 1);
     } catch (err) {
       console.warn('Failed to load management trainers:', err);
@@ -506,7 +538,10 @@ export const TrainersAdminManagement = ({ onSwitchToCards = null }) => {
   // Metrics
   const activeCount = trainers.filter((t) => (t.isActive ?? t.isTrainerActive) !== false).length;
   const availableCount = trainers.filter((t) => t.isAvailable !== false).length;
-  const totalSalaries = trainers.reduce((sum, t) => sum + (Number(t.salary) || 0), 0);
+  const totalSalaries = trainers.reduce(
+    (sum, t) => sum + (t.salary !== null && t.salary !== undefined ? Number(t.salary) || 0 : 0),
+    0
+  );
 
   return (
     <div dir="rtl" className="w-full space-y-6 font-cairo">
@@ -765,7 +800,14 @@ export const TrainersAdminManagement = ({ onSwitchToCards = null }) => {
 
                       {/* Salary */}
                       <td className="px-5 py-4 font-mono font-bold text-amber-300">
-                        {Number(t.salary || 0).toLocaleString('ar-EG')} <span className="text-[10px] text-zinc-400 font-normal">ج.م</span>
+                        {t.salary !== null && t.salary !== undefined ? (
+                          <>
+                            {Number(t.salary).toLocaleString('ar-EG')}{' '}
+                            <span className="text-[10px] text-zinc-400 font-normal">ج.م</span>
+                          </>
+                        ) : (
+                          <span className="text-zinc-500">—</span>
+                        )}
                       </td>
 
                       {/* 1. Account Active Status Toggle (DomainUser) */}
@@ -921,7 +963,11 @@ export const TrainersAdminManagement = ({ onSwitchToCards = null }) => {
                     </div>
                     <div className="col-span-2 pt-1 border-t border-zinc-800/50 flex items-center justify-between">
                       <span className="text-zinc-500 text-[10px]">الراتب:</span>
-                      <span className="text-amber-300 font-mono font-bold">{Number(t.salary || 0).toLocaleString('ar-EG')} ج.م</span>
+                      <span className="text-amber-300 font-mono font-bold">
+                        {t.salary !== null && t.salary !== undefined
+                          ? `${Number(t.salary).toLocaleString('ar-EG')} ج.م`
+                          : '—'}
+                      </span>
                     </div>
                   </div>
 

@@ -292,8 +292,8 @@ export const TrainerMeDashboard = () => {
                 transition={{ duration: 0.2 }}
                 className="space-y-6"
               >
-                {/* 4 Compact KPI Cards */}
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                {/* 3 Real Data KPI Cards (from GET /Trainers/me & GET /Trainers/{id}/kpi-evaluations) */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div className="p-5 rounded-2xl bg-[#121215] border border-zinc-800/80 hover:border-amber-500/30 transition-all flex items-center justify-between">
                     <div>
                       <span className="text-xs text-zinc-400 block">المتدربون النشطون</span>
@@ -309,22 +309,30 @@ export const TrainerMeDashboard = () => {
                   <div className="p-5 rounded-2xl bg-[#121215] border border-zinc-800/80 hover:border-amber-500/30 transition-all flex items-center justify-between">
                     <div>
                       <span className="text-xs text-zinc-400 block">التقييم العام</span>
-                      <div className="flex items-baseline gap-1.5 mt-1 font-mono">
-                        <span className="text-2xl font-extrabold text-white">
-                          {overallKpiAvg !== null ? overallKpiAvg.toFixed(1) : '0.0'}
+                      {hasKpiScore ? (
+                        <>
+                          <div className="flex items-baseline gap-1.5 mt-1 font-mono">
+                            <span className="text-2xl font-extrabold text-white">
+                              {overallKpiAvg.toFixed(1)}
+                            </span>
+                            <span className="text-xs text-zinc-500">/ 5.0</span>
+                          </div>
+                          <div className="flex items-center gap-0.5 mt-1" dir="ltr">
+                            {[1, 2, 3, 4, 5].map((s) => (
+                              <Star
+                                key={s}
+                                className={`w-3 h-3 ${
+                                  scoreNum >= s ? 'text-amber-400 fill-amber-400' : 'text-zinc-700'
+                                }`}
+                              />
+                            ))}
+                          </div>
+                        </>
+                      ) : (
+                        <span className="text-sm font-bold text-zinc-400 mt-2 block">
+                          لا توجد تقييمات بعد
                         </span>
-                        <span className="text-xs text-zinc-500">/ 5.0</span>
-                      </div>
-                      <div className="flex items-center gap-0.5 mt-1" dir="ltr">
-                        {[1, 2, 3, 4, 5].map((s) => (
-                          <Star
-                            key={s}
-                            className={`w-3 h-3 ${
-                              scoreNum >= s ? 'text-amber-400 fill-amber-400' : 'text-zinc-700'
-                            }`}
-                          />
-                        ))}
-                      </div>
+                      )}
                     </div>
                     <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
                       <Star className="w-5 h-5" />
@@ -340,18 +348,6 @@ export const TrainerMeDashboard = () => {
                     </div>
                     <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
                       <Clock className="w-5 h-5" />
-                    </div>
-                  </div>
-
-                  <div className="p-5 rounded-2xl bg-[#121215] border border-zinc-800/80 hover:border-amber-500/30 transition-all flex items-center justify-between">
-                    <div>
-                      <span className="text-xs text-zinc-400 block">نظام التعاقد</span>
-                      <span className="text-2xl font-extrabold text-white mt-1 block">
-                        {salary > 0 ? `${salary.toLocaleString()} ج.م` : 'نِسبة'}
-                      </span>
-                    </div>
-                    <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
-                      <DollarSign className="w-5 h-5" />
                     </div>
                   </div>
                 </div>
@@ -484,10 +480,10 @@ export const TrainerMeDashboard = () => {
                           />
                         </svg>
                         <div className="absolute inset-0 flex flex-col items-center justify-center font-mono">
-                          <span className={`text-xl font-black leading-none ${hasKpiScore ? 'text-amber-400' : 'text-zinc-400'}`}>
-                            {scoreNum.toFixed(1)}
+                          <span className={`text-xl font-black leading-none ${hasKpiScore ? 'text-amber-400' : 'text-zinc-500'}`}>
+                            {hasKpiScore ? scoreNum.toFixed(1) : '—'}
                           </span>
-                          <span className="text-[10px] text-zinc-500 mt-1">من 5.0</span>
+                          {hasKpiScore && <span className="text-[10px] text-zinc-500 mt-1">من 5.0</span>}
                         </div>
                       </div>
 
@@ -518,13 +514,14 @@ export const TrainerMeDashboard = () => {
                         </div>
                       ) : (
                         topKpis.map((k) => {
-                          const kAvg = Number(k.averageScore || 0);
-                          const pct = Math.min(100, Math.max(0, (kAvg / 5) * 100));
+                          const hasAvg = k.averageScore !== undefined && k.averageScore !== null;
+                          const kAvg = hasAvg ? Number(k.averageScore) : 0;
+                          const pct = hasAvg ? Math.min(100, Math.max(0, (kAvg / 5) * 100)) : 0;
                           return (
                             <div key={k.kpiId} className="space-y-1">
                               <div className="flex items-center justify-between text-xs">
-                                <span className="font-bold text-zinc-200 truncate">{k.name}</span>
-                                <span className="font-mono font-bold text-amber-400">{kAvg.toFixed(1)}</span>
+                                <span className="font-bold text-zinc-200 truncate">{k.name || '—'}</span>
+                                <span className="font-mono font-bold text-amber-400">{hasAvg ? kAvg.toFixed(1) : '—'}</span>
                               </div>
                               <div className="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
                                 <div

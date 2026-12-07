@@ -40,49 +40,45 @@ export const CheckInForm = ({ onCheckInSuccess, activeAttendances = [], onCheckO
   const [activeLockers, setActiveLockers] = useState([]);
   const [loadingLockers, setLoadingLockers] = useState(false);
 
-  // Live member preview
+  // Live member preview & candidate list (from GET /customers?Search=...&PageSize=20)
   const [matchedCustomerPreview, setMatchedCustomerPreview] = useState(null);
+  const [candidateCustomers, setCandidateCustomers] = useState([]);
   const [searchingCustomer, setSearchingCustomer] = useState(false);
 
-  // Debounced lookup for member preview by ID, code, phone, or name
+  // Debounced lookup for member preview by Search query (no GET /customers/{id} 404)
   useEffect(() => {
     const trimmed = (code || '').trim();
     if (!trimmed || trimmed.length < 1) {
       setMatchedCustomerPreview(null);
+      setCandidateCustomers([]);
       return;
     }
 
     const timer = setTimeout(async () => {
       setSearchingCustomer(true);
       try {
-        const isId = /^ID-\d+$/i.test(trimmed) || /^\d+$/.test(trimmed);
-        if (isId) {
-          const numId = parseInt(trimmed.replace(/^ID-/i, '').trim(), 10);
-          try {
-            const cust = await customerService.getCustomerById(numId);
-            if (cust) {
-              setMatchedCustomerPreview(cust);
-              setSearchingCustomer(false);
-              return;
-            }
-          } catch {}
-        }
-
-        // Fallback search across customers
-        const q = trimmed.replace(/^ID-/i, '').trim();
-        const res = await customerService.getCustomers({ search: q, pageSize: 5 });
-        const list = Array.isArray(res?.items) ? res.items : [];
-        const found = list.find(
-          (c) =>
-            String(c.code || '').toLowerCase() === trimmed.toLowerCase() ||
-            String(c.id) === q ||
-            String(c.customerId) === q ||
-            (c.phoneNumber && c.phoneNumber.includes(q)) ||
-            (c.name && c.name.toLowerCase().includes(q.toLowerCase()))
+        const res = await customerService.getCustomers({ search: trimmed, pageSize: 20 });
+        const list = Array.isArray(res?.items) ? res.items : (Array.isArray(res?.data) ? res.data : []);
+        const exactMatch = list.find(
+          (c) => String(c.code || '').trim().toLowerCase() === trimmed.toLowerCase()
         );
-        setMatchedCustomerPreview(found || null);
+
+        if (exactMatch) {
+          setMatchedCustomerPreview(exactMatch);
+          setCandidateCustomers([]);
+        } else if (list.length === 1) {
+          setMatchedCustomerPreview(list[0]);
+          setCandidateCustomers([]);
+        } else if (list.length > 1) {
+          setMatchedCustomerPreview(null);
+          setCandidateCustomers(list);
+        } else {
+          setMatchedCustomerPreview(null);
+          setCandidateCustomers([]);
+        }
       } catch {
         setMatchedCustomerPreview(null);
+        setCandidateCustomers([]);
       } finally {
         setSearchingCustomer(false);
       }
@@ -224,39 +220,36 @@ export const CheckInForm = ({ onCheckInSuccess, activeAttendances = [], onCheckO
       const targetLockerId = selectedLockerObj ? Number(selectedLockerObj.id) : Number(lockerId);
       const displayLockerNumber = selectedLockerObj ? (selectedLockerObj.number || selectedLockerObj.lockerNumber || targetLockerId) : targetLockerId;
 
-      // 1. Resolve actual member by ID, code, phone, or preview
+      // 1. Resolve member via GET /customers?Search={code}&PageSize=20 (no GET /customers/{id})
       let finalCode = code.trim();
       let matchedCustomer = matchedCustomerPreview;
 
       if (!matchedCustomer) {
-        const isIdPattern = /^ID-\d+$/i.test(finalCode);
-        const isNumeric = /^\d+$/.test(finalCode);
+        const custRes = await customerService.getCustomers({ search: finalCode, pageSize: 20 });
+        const list = Array.isArray(custRes?.items)
+          ? custRes.items
+          : (Array.isArray(custRes?.data) ? custRes.data : []);
 
-        if (isIdPattern || isNumeric) {
-          const numericId = parseInt(finalCode.replace(/^ID-/i, '').trim(), 10);
-          try {
-            matchedCustomer = await customerService.getCustomerById(numericId);
-          } catch (idErr) {
-            console.warn(`Direct customer lookup by ID ${numericId} failed:`, idErr);
-          }
-        }
+        const exactMatch = list.find(
+          (c) => String(c.code || '').trim().toLowerCase() === finalCode.toLowerCase()
+        );
 
-        if (!matchedCustomer) {
-          try {
-            const searchClean = finalCode.replace(/^ID-/i, '').trim();
-            const custRes = await customerService.getCustomers({ search: searchClean, pageSize: 10 });
-            const list = Array.isArray(custRes?.items) ? custRes.items : [];
-            matchedCustomer = list.find(
-              (c) =>
-                String(c.code || '').toLowerCase() === finalCode.toLowerCase() ||
-                String(c.id) === searchClean ||
-                String(c.customerId) === searchClean ||
-                (c.phoneNumber && c.phoneNumber.includes(searchClean)) ||
-                (c.name && c.name.toLowerCase().includes(searchClean.toLowerCase()))
-            );
-          } catch (searchErr) {
-            console.warn('Customer resolution fallback:', searchErr);
-          }
+        if (exactMatch) {
+          matchedCustomer = exactMatch;
+        } else if (list.length === 1) {
+          matchedCustomer = list[0];
+        } else if (list.length > 1) {
+          setCandidateCustomers(list);
+          const msg = 'تم العثور على أكثر من عضو مطابق، يرجى اختيار العضو من القائمة.';
+          setSubmitError(msg);
+          toastError('اختر العضو', msg);
+          setLoading(false);
+          return;
+        } else {
+          setSubmitError('الكود غير موجود');
+          toastError('الكود غير موجود', `لم يتم العثور على عضو بكود "${finalCode}".`);
+          setLoading(false);
+          return;
         }
       }
 
@@ -469,6 +462,34 @@ export const CheckInForm = ({ onCheckInSuccess, activeAttendances = [], onCheckO
                       ? 'معلق (Pending)'
                       : 'غير نشط'}
                   </span>
+                </div>
+              )}
+
+              {candidateCustomers.length > 1 && !matchedCustomerPreview && !searchingCustomer && (
+                <div className="mt-2 p-2.5 rounded-xl bg-zinc-900/95 border border-amber-500/30 space-y-1.5">
+                  <span className="text-[11px] font-bold text-amber-400 block">
+                    أكثر من نتيجة مطابقة — اختر العضو:
+                  </span>
+                  <div className="max-h-36 overflow-y-auto space-y-1">
+                    {candidateCustomers.map((cand) => (
+                      <button
+                        key={cand.id || cand.customerId || cand.code}
+                        type="button"
+                        onClick={() => {
+                          setMatchedCustomerPreview(cand);
+                          setCandidateCustomers([]);
+                          if (cand.code) setCode(String(cand.code));
+                          if (submitError) setSubmitError(null);
+                        }}
+                        className="w-full text-right px-2.5 py-1.5 rounded-lg bg-[#09090b] hover:bg-amber-500/15 border border-zinc-800 hover:border-amber-500/40 text-xs flex items-center justify-between transition-colors cursor-pointer"
+                      >
+                        <span className="font-bold text-white">{cand.name}</span>
+                        <span className="text-[11px] text-amber-400 font-mono">
+                          {cand.code || cand.phoneNumber || `#${cand.id}`}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
 

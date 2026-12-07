@@ -22,6 +22,7 @@ import { subscriptionsService, formatCurrency, PAYMENT_METHODS } from '../../ser
 import { hasCapability } from '../../utils/rolePermissions';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import ForbiddenState from '../common/ForbiddenState';
 
 /**
  * FinancialSummaryWidget Component
@@ -44,6 +45,7 @@ export const FinancialSummaryWidget = ({ isStandalone = false }) => {
   });
 
   const [loading, setLoading] = useState(true);
+  const [isForbidden, setIsForbidden] = useState(false);
   const [summaryData, setSummaryData] = useState({
     totalRevenue: 0,
     totalSubscriptionsCount: 0,
@@ -86,6 +88,7 @@ export const FinancialSummaryWidget = ({ isStandalone = false }) => {
 
   const fetchSummary = useCallback(async () => {
     setLoading(true);
+    setIsForbidden(false);
     try {
       const res = await subscriptionsService.getFinancialSummary(fromDate, toDate);
       
@@ -154,6 +157,10 @@ export const FinancialSummaryWidget = ({ isStandalone = false }) => {
         }
       });
     } catch (err) {
+      if (err.isForbidden || err.response?.status === 403) {
+        setIsForbidden(true);
+        return;
+      }
       console.warn('Financial summary load fallback to local subscriptions:', err);
       // Fallback calculation from local subscriptions history
       try {
@@ -202,7 +209,9 @@ export const FinancialSummaryWidget = ({ isStandalone = false }) => {
     fetchSummary();
   }, [canAccessFinancial, fetchSummary]);
 
-  if (!canAccessFinancial) return null;
+  if (!canAccessFinancial || isForbidden) {
+    return isForbidden ? <ForbiddenState /> : null;
+  }
 
   return (
     <div dir="rtl" className="w-full space-y-6 font-cairo">

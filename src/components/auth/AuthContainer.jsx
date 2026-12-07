@@ -38,8 +38,15 @@ export const AuthContainer = ({ initialView }) => {
     if (hasRole(user, 'Trainer') || role === 'Trainer') {
       return <Navigate to="/dashboard/trainer" replace />;
     }
-    if (hasRole(user, 'Customer') || role === 'Customer') {
-      return <Navigate to="/" replace />;
+    if (hasRole(user, 'Customer') || hasRole(user, 'Member') || role === 'Customer') {
+      if (
+        user?.approvalStatus !== undefined &&
+        user?.approvalStatus !== null &&
+        Number(user.approvalStatus) !== 1
+      ) {
+        return <Navigate to="/pending-approval" replace />;
+      }
+      return <Navigate to="/dashboard/customer" replace />;
     }
     return <Navigate to="/dashboard/reception" replace />;
   }
